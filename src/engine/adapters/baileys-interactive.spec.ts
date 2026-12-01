@@ -1,0 +1,49 @@
+import {
+  buildInteractiveRelay,
+  INTERACTIVE_RELAY_KEY,
+  isInteractiveRelay,
+  validateInteractive,
+} from './baileys-interactive';
+
+describe('[G-API fork] baileys-interactive', () => {
+  it('builds quick replies, CTAs and a list as native-flow buttons with the biz node', () => {
+    const relay = buildInteractiveRelay({
+      text: 'Escolha',
+      title: 'Loja',
+      footer: 'G-API',
+      buttons: [
+        { type: 'reply', id: 'sim', text: 'Sim' },
+        { type: 'url', text: 'Site', url: 'https://g-api.com' },
+        { type: 'call', text: 'Ligar', phone: '5511999998888' },
+        { type: 'copy', text: 'Copiar Pix', code: 'chave@pix.com' },
+      ],
+      list: { buttonText: 'Ver opções', sections: [{ title: 'Bolos', rows: [{ id: 'b1', title: 'Chocolate' }] }] },
+    });
+    expect(isInteractiveRelay(relay)).toBe(true);
+    const { message, additionalNodes } = relay[INTERACTIVE_RELAY_KEY];
+    const im = (message as { interactiveMessage: Record<string, any> }).interactiveMessage;
+    expect(im.body).toEqual({ text: 'Escolha' });
+    expect(im.header.title).toBe('Loja');
+    expect(im.footer).toEqual({ text: 'G-API' });
+    const names = im.nativeFlowMessage.buttons.map((b: { name: string }) => b.name);
+    expect(names).toEqual(['quick_reply', 'cta_url', 'cta_call', 'cta_copy', 'single_select']);
+    expect(JSON.parse(im.nativeFlowMessage.buttons[0].buttonParamsJson)).toEqual({ display_text: 'Sim', id: 'sim' });
+    expect(JSON.parse(im.nativeFlowMessage.buttons[4].buttonParamsJson).sections[0].rows[0]).toMatchObject({ id: 'b1', title: 'Chocolate' });
+    expect(additionalNodes[0].tag).toBe('biz');
+  });
+
+  it('wraps in viewOnceMessage for the viewonce variant', () => {
+    const relay = buildInteractiveRelay({ text: 'x', buttons: [{ type: 'reply', id: 'a', text: 'A' }], variant: 'viewonce' });
+    const msg = relay[INTERACTIVE_RELAY_KEY].message as { viewOnceMessage: { message: Record<string, unknown> } };
+    expect(msg.viewOnceMessage.message.interactiveMessage).toBeDefined();
+  });
+
+  it('validates', () => {
+    expect(validateInteractive({ text: 'x' })).toMatch(/buttons or a list/);
+    expect(validateInteractive({ text: '', buttons: [{ type: 'reply', id: 'a', text: 'A' }] })).toMatch(/text/);
+    expect(
+      validateInteractive({ text: 'x', buttons: [{ type: 'reply', id: 'a', text: 'A' }, { type: 'reply', id: 'a', text: 'B' }] }),
+    ).toMatch(/Duplicated/);
+    expect(validateInteractive({ text: 'x', buttons: [{ type: 'reply', id: 'a', text: 'A' }] })).toBeNull();
+  });
+});

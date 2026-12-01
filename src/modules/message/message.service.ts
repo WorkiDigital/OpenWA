@@ -1,3 +1,4 @@
+import type { SendInteractiveDto } from './dto/send-interactive.dto';
 import { Injectable, BadRequestException, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, ObjectLiteral, Repository } from 'typeorm';
@@ -320,6 +321,11 @@ export class MessageService implements PluginMessagePort {
     dto: { chatId: string; name: string; options: string[]; allowMultipleAnswers?: boolean; quotedMessageId?: string },
   ): Promise<MessageResponseDto> {
     return this.sender.sendPoll(sessionId, dto);
+  }
+
+  /** [G-API fork] Native-flow buttons / list. */
+  sendInteractive(sessionId: string, dto: SendInteractiveDto): Promise<MessageResponseDto> {
+    return this.sender.sendInteractive(sessionId, dto);
   }
 
   sendSticker(sessionId: string, dto: SendMediaMessageDto): Promise<MessageResponseDto> {

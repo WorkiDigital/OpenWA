@@ -12,6 +12,13 @@ import type {
 } from '@whiskeysockets/baileys';
 import { generateSafeLinkPreview } from './safe-link-preview';
 import {
+  buildInteractiveRelay,
+  INTERACTIVE_RELAY_KEY,
+  isInteractiveRelay,
+  validateInteractive,
+  type InteractiveRelayContent,
+} from './baileys-interactive';
+import {
   AlbumProgress,
   CallLinkType,
   CustomLinkPreview,
@@ -19,6 +26,7 @@ import {
   ContactCard,
   EngineEventCallbacks,
   IncomingMessage,
+  InteractiveInput,
   LocationInput,
   MediaInput,
   MessageResult,
@@ -1042,6 +1050,29 @@ export class BaileysMessaging {
     );
   }
 
+  /** [G-API fork] Native-flow buttons / list. Unofficial: see baileys-interactive.ts. */
+  async sendInteractiveMessage(chatId: string, input: InteractiveInput): Promise<MessageResult> {
+    const invalid = validateInteractive(input);
+    if (invalid) throw markNothingSent(new BadRequestException(invalid));
+    const socket = this.ensureReadyToSend();
+    return this.sendContent(chatId, buildInteractiveRelay(input) as unknown as AnyMessageContent, undefined, socket);
+  }
+
+  /**
+   * [G-API fork] Relays a prebuilt interactive message with the `biz` stanza node, which
+   * `sock.sendMessage` never adds. Mirrors what sendMessage does around relayMessage: build the
+   * WAMessage, relay it, and upsert it as an own `append` so the echo path sees it.
+   */
+  private async relayInteractive(sock: WASocket, jid: string, content: InteractiveRelayContent): Promise<WAMessage> {
+    const b = await this.host.loadLib();
+    const { message, additionalNodes } = content[INTERACTIVE_RELAY_KEY];
+    const full = b.generateWAMessageFromContent(jid, message as Parameters<typeof b.generateWAMessageFromContent>[1], {
+      userJid: sock.user?.id ?? '',
+    });
+    await sock.relayMessage(jid, full.message!, { messageId: full.key.id!, additionalNodes });
+    return full;
+  }
+
   async sendPollMessage(chatId: string, poll: PollInput): Promise<MessageResult> {
     const socket = this.ensureReadyToSend();
     // selectableCount 1 = single choice; 0 = no limit, which is how WhatsApp expresses
@@ -1584,7 +1615,9 @@ export class BaileysMessaging {
     };
     let sent: WAMessage | undefined;
     try {
-      sent = await sock.sendMessage(jid, message, sendOptions);
+      sent = isInteractiveRelay(message)
+        ? await this.relayInteractive(sock, jid, message)
+        : await sock.sendMessage(jid, message, sendOptions);
     } catch (error) {
       if (isInvalidRecipientSendError(error)) {
         if (numberIdCacheKey) {

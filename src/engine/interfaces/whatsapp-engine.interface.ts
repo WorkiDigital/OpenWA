@@ -475,6 +475,37 @@ export interface PollInput extends Quotable {
   allowMultipleAnswers?: boolean;
 }
 
+/**
+ * [G-API fork] Interactive message (native-flow buttons / list). Unofficial: WhatsApp only renders these
+ * reliably for Business senders and may drop or show them as unsupported on some clients.
+ */
+export type InteractiveButton =
+  | { type: 'reply'; id: string; text: string }
+  | { type: 'url'; text: string; url: string }
+  | { type: 'call'; text: string; phone: string }
+  | { type: 'copy'; text: string; code: string };
+
+export interface InteractiveListRow {
+  id: string;
+  title: string;
+  description?: string;
+}
+
+export interface InteractiveInput {
+  /** Main text of the bubble. */
+  text: string;
+  /** Bold line above the text. */
+  title?: string;
+  /** Grey line below the text. */
+  footer?: string;
+  /** Up to 10 buttons (WhatsApp shows 3 inline and the rest behind "see all"). */
+  buttons?: InteractiveButton[];
+  /** A list menu opened by one button. */
+  list?: { buttonText: string; sections: { title?: string; rows: InteractiveListRow[] }[] };
+  /** Wire format to try: 'native' (interactiveMessage) or 'viewonce' (wrapped in viewOnceMessage). */
+  variant?: 'native' | 'viewonce';
+}
+
 export interface ReactionSender {
   senderId: string;
   emoji: string;
@@ -1408,6 +1439,8 @@ export interface MessagingCapability {
   sendAlbumMessage(chatId: string, media: MediaInput[], progress: AlbumProgress): Promise<{ albumId: string }>;
 
   sendPollMessage(chatId: string, poll: PollInput): Promise<MessageResult>;
+  /** [G-API fork] Interactive buttons / list. Optional: engines without it answer 501. */
+  sendInteractiveMessage?(chatId: string, input: InteractiveInput): Promise<MessageResult>;
 
   /**
    * Reply to a message, quoting it. `mentions` tags participants exactly as on the send routes: the

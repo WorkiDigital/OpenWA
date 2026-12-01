@@ -1,3 +1,4 @@
+import { SendInteractiveDto } from './dto/send-interactive.dto';
 import { Controller, Post, Get, Param, Body, Query, Res, HttpCode, HttpStatus, StreamableFile } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiParam, ApiQuery, ApiBody } from '@nestjs/swagger';
 import type { Response } from 'express';
@@ -527,6 +528,27 @@ export class MessageController {
   @ApiResponse({ status: 503, description: SEND_503 })
   async sendPoll(@Param('sessionId') sessionId: string, @Body() dto: SendPollDto): Promise<MessageResponseDto> {
     return this.messageService.sendPoll(sessionId, dto);
+  }
+
+  // [G-API fork] Native-flow buttons / list (unofficial, Baileys only).
+  @ChatScoped('fenced')
+  @Capability(ApiKeyCapability.MESSAGES_SEND)
+  @Post('send-interactive')
+  @IdempotentSend()
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Send interactive buttons or a list (unofficial, Baileys engine only)' })
+  @ApiParam({ name: 'sessionId', description: 'Session ID' })
+  @ApiBody({ type: SendInteractiveDto })
+  @ApiResponse({ status: 201, description: 'Interactive message sent', type: MessageResponseDto })
+  @ApiResponse({ status: 409, description: ENGINE_NOT_READY_409 })
+  @ApiResponse({ status: 400, description: RECIPIENT_UNREACHABLE_400 })
+  @ApiResponse({ status: 501, description: 'The session engine has no interactive send (use ENGINE_TYPE=baileys)' })
+  @ApiResponse({ status: 503, description: SEND_503 })
+  async sendInteractive(
+    @Param('sessionId') sessionId: string,
+    @Body() dto: SendInteractiveDto,
+  ): Promise<MessageResponseDto> {
+    return this.messageService.sendInteractive(sessionId, dto);
   }
 
   @ChatQuotedAllowed()

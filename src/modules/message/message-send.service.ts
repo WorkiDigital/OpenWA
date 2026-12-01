@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException, NotFoundException, Optional } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException, NotImplementedException, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { markEngineSendFailure } from '../../common/errors/engine-send-failure';
 import { markNothingSent } from '../../common/errors/engine-not-sent.error';
@@ -32,7 +32,13 @@ import {
 import { Message, MessageDirection, MessageEngineRef, MessageStatus } from './entities/message.entity';
 import { HookManager, applySendingGate } from '../../core/hooks';
 import { SendPacingService, SettleAdmission, countsTowardSendBreaker } from './send-pacing.service';
-import type { AlbumProgress } from '../../engine/interfaces/whatsapp-engine.interface';
+import type {
+  AlbumProgress,
+  InteractiveButton,
+  InteractiveInput,
+} from '../../engine/interfaces/whatsapp-engine.interface';
+import { validateInteractive } from '../../engine/adapters/baileys-interactive';
+import type { SendInteractiveDto } from './dto/send-interactive.dto';
 import { TemplateService } from '../template/template.service';
 import { renderedLength, renderTemplate, TemplateRenderError } from '../../common/utils/template-render';
 import { createLogger } from '../../common/services/logger.service';
@@ -1037,6 +1043,71 @@ export class MessageSendService {
       );
     } catch (error) {
       return this.failSend(sessionId, 'poll', message, finalDto, error);
+    }
+    return this.persistSentState(message, result);
+  }
+
+  /**
+   * [G-API fork] Native-flow buttons / list. Unofficial and Baileys-only: an engine without
+   * sendInteractiveMessage answers 501. Validation errors are 400 before anything is persisted.
+   */
+  async sendInteractive(sessionId: string, dto: SendInteractiveDto): Promise<MessageResponseDto> {
+    const buttons: InteractiveButton[] = (dto.buttons ?? []).map((b, i) => {
+      const where = `buttons[${i}]`;
+      switch (b.type) {
+        case 'reply':
+          if (!b.id) throw new BadRequestException(`${where}.id is required for a reply button`);
+          return { type: 'reply', id: b.id, text: b.text };
+        case 'url':
+          if (!b.url || !/^https?:\/\//i.test(b.url)) throw new BadRequestException(`${where}.url must be an http(s) link`);
+          return { type: 'url', text: b.text, url: b.url };
+        case 'call':
+          if (!b.phone) throw new BadRequestException(`${where}.phone is required for a call button`);
+          return { type: 'call', text: b.text, phone: b.phone };
+        case 'copy':
+          if (!b.code) throw new BadRequestException(`${where}.code is required for a copy button`);
+          return { type: 'copy', text: b.text, code: b.code };
+      }
+    });
+    const input: InteractiveInput = {
+      text: dto.text,
+      title: dto.title,
+      footer: dto.footer,
+      buttons,
+      list: dto.list,
+      variant: dto.variant,
+    };
+    const invalid = validateInteractive(input);
+    if (invalid) throw new BadRequestException(invalid);
+
+    const { message, finalDto, engine, initiatedDuringMessageSent } = await this.applySendingGate(
+      sessionId,
+      'interactive',
+      dto,
+      finalDto => ({
+        chatId: finalDto.chatId,
+        body: finalDto.text,
+        type: 'interactive',
+        metadata: { interactive: { buttons, list: finalDto.list ?? null, title: finalDto.title, footer: finalDto.footer } },
+      }),
+    );
+    if (!engine.sendInteractiveMessage) {
+      return this.failSend(
+        sessionId,
+        'interactive',
+        message,
+        finalDto,
+        new NotImplementedException('Interactive buttons need the Baileys engine (ENGINE_TYPE=baileys)'),
+      );
+    }
+
+    let result: MessageResult;
+    try {
+      result = await this.runEngineSend(sessionId, initiatedDuringMessageSent, () =>
+        engine.sendInteractiveMessage!(finalDto.chatId, { ...input, text: finalDto.text }),
+      );
+    } catch (error) {
+      return this.failSend(sessionId, 'interactive', message, finalDto, error);
     }
     return this.persistSentState(message, result);
   }
