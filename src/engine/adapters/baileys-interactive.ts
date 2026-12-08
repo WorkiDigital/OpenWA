@@ -81,8 +81,38 @@ export function validateInteractive(input: InteractiveInput): string | null {
   return null;
 }
 
+/**
+ * [G-API fork] List-only messages use the CLASSIC `listMessage` (SINGLE_SELECT) with the
+ * `<biz><list type="product_list" v="2"/></biz>` node and no viewOnce wrapper. The native-flow
+ * `single_select` list does not render on iOS (and often not on Android or Web either), while the
+ * classic list is reported to render on iOS, Android and Web. Taps come back as
+ * `listResponseMessage.singleSelectReply.selectedRowId`, already mapped to `button.id`.
+ */
+export function buildClassicListRelay(input: InteractiveInput): InteractiveRelayContent {
+  const list = input.list!;
+  const listMessage: Record<string, unknown> = {
+    description: input.text,
+    buttonText: list.buttonText,
+    listType: 1, // SINGLE_SELECT
+    sections: list.sections.map(s => ({
+      title: s.title ?? '',
+      rows: s.rows.map(r => ({ title: r.title, description: r.description ?? '', rowId: r.id })),
+    })),
+    ...(input.title ? { title: input.title } : {}),
+    ...(input.footer ? { footerText: input.footer } : {}),
+  };
+  return {
+    [INTERACTIVE_RELAY_KEY]: {
+      message: { listMessage },
+      additionalNodes: [{ tag: 'biz', attrs: {}, content: [{ tag: 'list', attrs: { type: 'product_list', v: '2' } }] }],
+    },
+  };
+}
+
 /** Builds the protobuf content and stanza nodes for an interactive message. Pure (unit-tested). */
 export function buildInteractiveRelay(input: InteractiveInput): InteractiveRelayContent {
+  // Só lista (sem botões): lista clássica, que aparece em mais aparelhos
+  if (input.list && !(input.buttons ?? []).length && input.variant !== 'viewonce') return buildClassicListRelay(input);
   const buttons = (input.buttons ?? []).map(nativeFlowButton);
   if (input.list) {
     buttons.push({

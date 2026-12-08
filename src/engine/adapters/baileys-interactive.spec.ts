@@ -47,3 +47,22 @@ describe('[G-API fork] baileys-interactive', () => {
     expect(validateInteractive({ text: 'x', buttons: [{ type: 'reply', id: 'a', text: 'A' }] })).toBeNull();
   });
 });
+
+describe('[G-API fork] classic list', () => {
+  it('sends a list-only message as a classic listMessage with the biz list node', () => {
+    const relay = buildInteractiveRelay({
+      chatId: 'x@c.us',
+      text: 'Escolha o setor',
+      list: { buttonText: 'Setores', sections: [{ rows: [{ id: 'menu:1', title: 'Celulares' }, { id: 'menu:2', title: 'Acessórios' }] }] },
+    } as never)[INTERACTIVE_RELAY_KEY];
+    expect(relay.message).toEqual({
+      listMessage: {
+        description: 'Escolha o setor',
+        buttonText: 'Setores',
+        listType: 1,
+        sections: [{ title: '', rows: [{ title: 'Celulares', description: '', rowId: 'menu:1' }, { title: 'Acessórios', description: '', rowId: 'menu:2' }] }],
+      },
+    });
+    expect(relay.additionalNodes).toEqual([{ tag: 'biz', attrs: {}, content: [{ tag: 'list', attrs: { type: 'product_list', v: '2' } }] }]);
+  });
+});
