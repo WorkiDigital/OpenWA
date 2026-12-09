@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Sessions: an optional third engine, Zernio, sends through the official Meta WhatsApp Business Cloud API via [Zernio](https://zernio.com) instead of the unofficial WhatsApp Web protocol. Chosen per session (`config.engine: "zernio"` + `zernioAccountId`/`zernioApiKey` on create, no QR pairing) rather than through the deployment-wide `ENGINE_TYPE`; the dashboard marks such a session "Official" in Sessions and the chat session switcher. Implements text and media sends only — everything else (groups, channels, catalog, status, inbound messages, …) answers `501`, the same contract every other engine capability gap uses. See docs/33-zernio-official-engine.md.
+
 ## [0.34.0] - 2026-12-01
 
 ### Upgrade notes (behavior changes)
