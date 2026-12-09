@@ -79,9 +79,16 @@ export function useAudioRecorder(): AudioRecorderState {
     }
   }, []);
 
+  // Whether the component asking for `start()` is still mounted, checked after every await: the mic
+  // permission prompt can sit open for as long as the operator leaves it (switching chats, closing the
+  // tab), and a stream granted after that point must be released immediately rather than staged into
+  // refs nothing will ever stop.
+  const mountedRef = useRef(true);
+
   // Unmounting mid-recording (closing the room, switching chats) must not leave the mic open.
   useEffect(
     () => () => {
+      mountedRef.current = false;
       clearTick();
       recorderRef.current?.stop();
       releaseStream();
@@ -106,8 +113,15 @@ export function useAudioRecorder(): AudioRecorderState {
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch {
-      setStatus('error');
-      setError('permission');
+      if (mountedRef.current) {
+        setStatus('error');
+        setError('permission');
+      }
+      return;
+    }
+
+    if (!mountedRef.current) {
+      stream.getTracks().forEach(track => track.stop());
       return;
     }
 
