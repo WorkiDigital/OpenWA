@@ -573,6 +573,15 @@ export interface SendMediaPayload {
   caption?: string;
   /** Quote an earlier message, making the media send a reply. Omit for an ordinary send. */
   quotedMessageId?: string;
+  /** send-audio only: send as a WhatsApp voice note (mic bubble + waveform) rather than a plain audio file. */
+  ptt?: boolean;
+}
+
+/** `POST /sessions/:id/media/convert/voice` response: bytes ready for `send-audio` with `ptt: true`. */
+export interface ConvertedMedia {
+  base64: string;
+  mimetype: string;
+  bytes: number;
 }
 
 // Payloads below mirror the backend DTOs in src/modules/message/dto (raw bodies, no envelope).
@@ -1405,6 +1414,17 @@ export const auditApi = {
 // =============================================================================
 // Message API
 // =============================================================================
+
+export const mediaApi = {
+  // Server-side transcode to Ogg/Opus: the one format WhatsApp renders as a playable mic bubble.
+  // `MediaRecorder` output (webm/opus, mp4...) goes in; the bytes it returns go straight to
+  // messageApi.sendMedia(..., 'audio', { ptt: true, ... }).
+  convertVoice: (sessionId: string, base64: string) =>
+    request<ConvertedMedia>(`/sessions/${enc(sessionId)}/media/convert/voice`, {
+      method: 'POST',
+      body: JSON.stringify({ base64 }),
+    }),
+};
 
 export const messageApi = {
   sendText: (sessionId: string, chatId: string, text: string) =>

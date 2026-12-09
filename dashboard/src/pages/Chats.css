@@ -3367,6 +3367,56 @@
   cursor: not-allowed;
 }
 
+/* Replaces the whole input row while recording or previewing a voice note — a textarea and a live
+   mic have nothing useful to say to each other at once, same as WhatsApp hiding its own field here. */
+.chats-page .voice-recorder-bar {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 46px;
+}
+
+.chats-page .voice-recorder-indicator {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.chats-page .voice-recorder-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #ef4444;
+  flex-shrink: 0;
+  animation: voice-recorder-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes voice-recorder-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chats-page .voice-recorder-dot {
+    animation: none;
+  }
+}
+
+.chats-page .voice-recorder-preview .voice-recorder-duration {
+  flex: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
 /* =============================================================================
    CONTACT INFO PANEL
    ============================================================================= */

@@ -15,8 +15,8 @@ import {
 } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Loader2, Plus, Send, Smile, X } from 'lucide-react';
-import { messageApi, type Chat, type MessageType } from '../../services/api';
+import { Loader2, Mic, Pause, Play, Plus, Send, Smile, Square, Trash2, X } from 'lucide-react';
+import { mediaApi, messageApi, type Chat, type MessageType } from '../../services/api';
 import { type ChatMessageView } from '../../utils/chatMessages';
 import { chatTitle } from '../../utils/formatPhone';
 import { buildMediaSendPayload, buildOptimisticMetadata, quotedIdOf } from '../../utils/composerSend';
@@ -24,6 +24,7 @@ import { messagesQueryKey, useChatMessagesActions, upsertCachedMessage } from '.
 import { useTemplatesQuery } from '../../hooks/queries';
 import { useDeniedPermissions, useRole } from '../../hooks/useRole';
 import { useToast } from '../../hooks/useToast';
+import { useAudioRecorder } from '../../hooks/useAudioRecorder';
 import type { ScrollDirection } from '../../utils/scrollDecision';
 import { MEDIA_UPLOAD_MAX_BYTES } from '../../utils/mediaUpload';
 import { BULK_CAPTION_MAX_LENGTH, captionLength } from '../../utils/bulkMedia';
@@ -71,6 +72,24 @@ const messageTypeFromMime = (mimetype: string): MessageType => {
   if (mimetype.startsWith('audio/')) return 'audio';
   return 'document';
 };
+
+/** A recorded voice note's bytes, base64-encoded the same way a picked file's are (see `handleFileChange`). */
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve((reader.result as string).split(',')[1] ?? '');
+    reader.onerror = () => reject(reader.error ?? new Error('Could not read the recording'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+/** `m:ss`, not `mm:ss`: a voice note under ten minutes (the practical case) reads better without a leading zero. */
+function formatRecordingTime(ms: number): string {
+  const totalSeconds = Math.floor(ms / 1000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${minutes}:${String(seconds).padStart(2, '0')}`;
+}
 
 /** A picked-but-unsent file, staged until send, removal, or a move to another chat. */
 export interface StagedAttachment {
@@ -251,6 +270,38 @@ function ChatComposer({
   // otherwise the slower read overwrites the newer pick. Same pattern as composeImageReadSeq.
   const attachmentReadSeq = useRef(0);
   const tempSeqRef = useRef(0);
+
+  // Voice notes: a self-contained mic -> preview -> send flow, independent of the text/attachment one
+  // above. `sending` (the thread-level counter) is shared with it so the two can never race each other.
+  const recorder = useAudioRecorder();
+  const voiceAudioRef = useRef<HTMLAudioElement | null>(null);
+  const [voicePreviewUrl, setVoicePreviewUrl] = useState<string | null>(null);
+  const [voicePreviewPlaying, setVoicePreviewPlaying] = useState(false);
+
+  useEffect(() => {
+    if (!recorder.recording) {
+      setVoicePreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(recorder.recording.blob);
+    setVoicePreviewUrl(url);
+    setVoicePreviewPlaying(false);
+    return () => URL.revokeObjectURL(url);
+  }, [recorder.recording]);
+
+  // Surfaced once per failure, then back to idle: a denied-permission or unsupported-browser error
+  // has nothing left to retry from, so there is no "recorded" state worth lingering in.
+  useEffect(() => {
+    if (!recorder.error) return;
+    const key =
+      recorder.error === 'permission'
+        ? 'chats.errors.micPermission'
+        : recorder.error === 'unsupported'
+          ? 'chats.errors.recordUnsupported'
+          : 'chats.errors.recordEmpty';
+    showErrorToast(t(key));
+    recorder.cancel();
+  }, [recorder.error, recorder.cancel, showErrorToast, t]);
 
   // Session templates power `/hola`-style shortcuts in the composer (Templates page is the editor). A key blocked from
   // templates:read has none to offer: it is sent no read and gets no picker, so a `/word` goes out as typed.
@@ -622,6 +673,84 @@ function ChatComposer({
     }
   };
 
+  // A staged recording is sent as a WhatsApp voice note: converted server-side to Ogg/Opus (the only
+  // format WhatsApp renders a playable mic bubble for) before it ever reaches send-audio. Shares
+  // `sendingByThread` with handleSend so a voice send and a text/attachment send in the same thread
+  // cannot race, and mirrors its optimistic-bubble / reconcile-on-success / fail-the-bubble shape.
+  const handleSendRecording = async () => {
+    if (!selectedSessionId || !activeChat || !recorder.recording || sending) return;
+    const { blob } = recorder.recording;
+    const currentReplyingTo = replyingTo;
+    setReplyingTo(null);
+
+    const threadKey = activeThreadKey;
+    setSendingByThread(prev => ({ ...prev, [threadKey]: (prev[threadKey] ?? 0) + 1 }));
+    const tempId = `temp_${Date.now()}_${++tempSeqRef.current}`;
+    let appended = false;
+
+    try {
+      const rawBase64 = await blobToBase64(blob);
+      const tempMessage: ChatMessageView = {
+        id: tempId,
+        chatId: activeChat.id,
+        from: 'me',
+        to: activeChat.id,
+        body: '',
+        type: 'voice',
+        direction: 'outgoing',
+        status: 'pending',
+        createdAt: new Date().toISOString(),
+        metadata: buildOptimisticMetadata({ base64: rawBase64, mimetype: blob.type }, currentReplyingTo, typeLabel),
+      };
+      appendMessage(selectedSessionId, activeChat.id, tempMessage);
+      appended = true;
+      onMessageAppended('outgoing');
+
+      let converted;
+      try {
+        converted = await mediaApi.convertVoice(selectedSessionId, rawBase64);
+      } catch (err) {
+        showErrorToast(t('chats.errors.convertVoice'), err instanceof Error ? err.message : undefined);
+        updateMessage(selectedSessionId, activeChat.id, tempId, { status: 'failed' });
+        return;
+      }
+
+      const quotedMessageId = quotedIdOf(currentReplyingTo);
+      const result = await messageApi.sendMedia(selectedSessionId, activeChat.id, 'audio', {
+        base64: converted.base64,
+        mimetype: converted.mimetype,
+        ptt: true,
+        ...(quotedMessageId ? { quotedMessageId } : {}),
+      });
+
+      const sendKey = messagesQueryKey(selectedSessionId, activeChat.id);
+      const reconciled: ChatMessageView = {
+        ...tempMessage,
+        id: result.messageId || tempId.replace(/^temp_/, 'sent_'),
+        waMessageId: result.messageId || undefined,
+        timestamp: result.timestamp,
+        status: 'sent',
+      };
+      upsertCachedMessage(queryClient, sendKey, reconciled, { dropId: tempId });
+      onSendConfirmed?.(tempId, reconciled.waMessageId ?? reconciled.id);
+
+      const sentAt = Math.floor(Date.now() / 1000);
+      onSent(selectedSessionId, activeChat.id, typeLabel('voice'), sentAt);
+      recorder.discard();
+    } catch (err) {
+      showErrorToast(t('chats.errors.send'), err instanceof Error ? err.message : undefined);
+      if (appended) updateMessage(selectedSessionId, activeChat.id, tempId, { status: 'failed' });
+    } finally {
+      setSendingByThread(prev => {
+        const nextCount = (prev[threadKey] ?? 0) - 1;
+        if (nextCount > 0) return { ...prev, [threadKey]: nextCount };
+        const next = { ...prev };
+        delete next[threadKey];
+        return next;
+      });
+    }
+  };
+
   // Enter sends. Shift+Enter breaks the line. While the template picker is open, Escape only dismisses it.
   // Arrow keys move the highlight; Tab does not select, so it can leave the field. A key something else took (the
   // Escape that closed the emoji panel) is left alone.
@@ -783,70 +912,167 @@ function ChatComposer({
         <form onSubmit={handleSend} className="input-form">
           <input type="file" ref={fileInputRef} onChange={handleFileChange} style={{ display: 'none' }} />
 
-          <button
-            type="button"
-            onClick={triggerFileSelect}
-            disabled={!canWrite || sending}
-            className="btn-input-accessory"
-            title={t('chats.attachTitle')}
-            aria-label={t('chats.attachTitle')}
-          >
-            <Plus size={24} />
-          </button>
+          {recorder.status === 'recording' ? (
+            <div className="voice-recorder-bar" role="status">
+              <button
+                type="button"
+                onClick={recorder.cancel}
+                className="btn-input-accessory"
+                aria-label={t('chats.cancelRecording')}
+                title={t('chats.cancelRecording')}
+              >
+                <Trash2 size={20} />
+              </button>
+              <span className="voice-recorder-indicator">
+                <span className="voice-recorder-dot" aria-hidden="true" />
+                {t('chats.recording', { time: formatRecordingTime(recorder.elapsedMs) })}
+              </span>
+              <button
+                type="button"
+                onClick={recorder.stop}
+                className="btn-send-message"
+                aria-label={t('chats.stopRecording')}
+                title={t('chats.stopRecording')}
+              >
+                <Square size={18} />
+              </button>
+            </div>
+          ) : recorder.status === 'recorded' && recorder.recording ? (
+            <div className="voice-recorder-bar voice-recorder-preview">
+              <button
+                type="button"
+                onClick={recorder.discard}
+                disabled={sending}
+                className="btn-input-accessory"
+                aria-label={t('chats.discardRecording')}
+                title={t('chats.discardRecording')}
+              >
+                <Trash2 size={20} />
+              </button>
+              <button
+                type="button"
+                onClick={() => (voicePreviewPlaying ? voiceAudioRef.current?.pause() : voiceAudioRef.current?.play())}
+                disabled={sending}
+                className="btn-input-accessory"
+                aria-label={voicePreviewPlaying ? t('chats.pauseRecording') : t('chats.playRecording')}
+                title={voicePreviewPlaying ? t('chats.pauseRecording') : t('chats.playRecording')}
+              >
+                {voicePreviewPlaying ? <Pause size={20} /> : <Play size={20} />}
+              </button>
+              <span className="voice-recorder-duration">
+                {formatRecordingTime(recorder.recording.durationSeconds * 1000)}
+              </span>
+              {voicePreviewUrl && (
+                <audio
+                  ref={voiceAudioRef}
+                  src={voicePreviewUrl}
+                  onPlay={() => setVoicePreviewPlaying(true)}
+                  onPause={() => setVoicePreviewPlaying(false)}
+                  onEnded={() => setVoicePreviewPlaying(false)}
+                  style={{ display: 'none' }}
+                />
+              )}
+              <button
+                type="button"
+                onClick={() => void handleSendRecording()}
+                disabled={sending}
+                className="btn-send-message"
+                aria-label={t('chats.sendRecording')}
+                title={t('chats.sendRecording')}
+              >
+                {sending ? <Loader2 className="animate-spin" size={22} /> : <Send size={20} strokeWidth={2.25} />}
+              </button>
+            </div>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={triggerFileSelect}
+                disabled={!canWrite || sending}
+                className="btn-input-accessory"
+                title={t('chats.attachTitle')}
+                aria-label={t('chats.attachTitle')}
+              >
+                <Plus size={24} />
+              </button>
 
-          {/* The text field and the emoji toggle share one pill, as in WhatsApp. */}
-          <div className="message-input-pill">
-            <textarea
-              rows={1}
-              role={slashListed ? 'combobox' : undefined}
-              aria-expanded={slashListed ? true : undefined}
-              aria-controls={slashListed ? slashListId : undefined}
-              aria-activedescendant={slashListed ? slashOptionId(slashIndex) : undefined}
-              aria-autocomplete={slashListed ? 'list' : undefined}
-              aria-describedby={slashListed ? `${slashListId}-hint` : undefined}
-              placeholder={
-                canWrite
-                  ? attachment && !attachmentIsAudio
-                    ? t('chats.captionPlaceholder')
-                    : !attachment && templates.length > 0
-                      ? t('chats.slash.placeholder')
-                      : t('chats.messagePlaceholder')
-                  : t('chats.noPermission')
-              }
-              value={messageInput}
-              onChange={e => setMessageInput(e.target.value)}
-              onKeyDown={handleComposerKeyDown}
-              onFocus={() => setFieldFocused(true)}
-              onBlur={() => setFieldFocused(false)}
-              // Never disabled by a send: it holds focus through it, and handleSend refuses a second send meanwhile.
-              disabled={!canWrite}
-              ref={textInputRef}
-              className="message-text-input"
-              autoComplete="off"
-            />
-            <button
-              type="button"
-              onClick={() => setShowEmojiPicker(!showEmojiPicker)}
-              disabled={!canWrite || sending}
-              className={`btn-input-accessory inside ${showEmojiPicker ? 'active' : ''}`}
-              title={t('chats.emojiTitle')}
-              aria-label={t('chats.emojiTitle')}
-              aria-expanded={showEmojiPicker}
-            >
-              <Smile size={22} />
-            </button>
-          </div>
+              {/* The text field and the emoji toggle share one pill, as in WhatsApp. */}
+              <div className="message-input-pill">
+                <textarea
+                  rows={1}
+                  role={slashListed ? 'combobox' : undefined}
+                  aria-expanded={slashListed ? true : undefined}
+                  aria-controls={slashListed ? slashListId : undefined}
+                  aria-activedescendant={slashListed ? slashOptionId(slashIndex) : undefined}
+                  aria-autocomplete={slashListed ? 'list' : undefined}
+                  aria-describedby={slashListed ? `${slashListId}-hint` : undefined}
+                  placeholder={
+                    canWrite
+                      ? attachment && !attachmentIsAudio
+                        ? t('chats.captionPlaceholder')
+                        : !attachment && templates.length > 0
+                          ? t('chats.slash.placeholder')
+                          : t('chats.messagePlaceholder')
+                      : t('chats.noPermission')
+                  }
+                  value={messageInput}
+                  onChange={e => setMessageInput(e.target.value)}
+                  onKeyDown={handleComposerKeyDown}
+                  onFocus={() => setFieldFocused(true)}
+                  onBlur={() => setFieldFocused(false)}
+                  // Never disabled by a send: it holds focus through it, and handleSend refuses a second send meanwhile.
+                  disabled={!canWrite}
+                  ref={textInputRef}
+                  className="message-text-input"
+                  autoComplete="off"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowEmojiPicker(!showEmojiPicker)}
+                  disabled={!canWrite || sending}
+                  className={`btn-input-accessory inside ${showEmojiPicker ? 'active' : ''}`}
+                  title={t('chats.emojiTitle')}
+                  aria-label={t('chats.emojiTitle')}
+                  aria-expanded={showEmojiPicker}
+                >
+                  <Smile size={22} />
+                </button>
+              </div>
 
-          <button
-            type="submit"
-            disabled={!canWrite || (!messageInput.trim() && !attachment) || sending || textTooLong || templateUnfilled}
-            {...press}
-            className="btn-send-message"
-            aria-label={t('chats.send')}
-            title={t('chats.send')}
-          >
-            {sending ? <Loader2 className="animate-spin" size={22} /> : <Send size={20} strokeWidth={2.25} />}
-          </button>
+              {/* Literally empty, not merely blank once trimmed: whitespace alone still shows (a disabled)
+                  Send, matching every existing test and keeping the swap from firing on every keystroke
+                  of leading/trailing space. */}
+              {messageInput === '' && !attachment ? (
+                <button
+                  type="button"
+                  onClick={() => void recorder.start()}
+                  disabled={!canWrite || sending || recorder.status === 'requesting'}
+                  className="btn-send-message btn-record-audio"
+                  aria-label={t('chats.recordAudio')}
+                  title={t('chats.recordAudio')}
+                >
+                  {recorder.status === 'requesting' ? (
+                    <Loader2 className="animate-spin" size={22} />
+                  ) : (
+                    <Mic size={20} strokeWidth={2.25} />
+                  )}
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={
+                    !canWrite || (!messageInput.trim() && !attachment) || sending || textTooLong || templateUnfilled
+                  }
+                  {...press}
+                  className="btn-send-message"
+                  aria-label={t('chats.send')}
+                  title={t('chats.send')}
+                >
+                  {sending ? <Loader2 className="animate-spin" size={22} /> : <Send size={20} strokeWidth={2.25} />}
+                </button>
+              )}
+            </>
+          )}
         </form>
         {/* Kept mounted, unstyled while empty: a live region inserted with its text is often not announced. */}
         <span className={textTooLong || placeholderLeft ? 'input-hint' : undefined} role="status">
