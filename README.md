@@ -139,6 +139,7 @@ For any deployment where ethical, legal, or regulatory compliance matters (healt
 | ----------------- | ------ | --------------------------------------------------------- |
 | Text Messages     | ✅     | Send/receive text messages                                |
 | Media Messages    | ✅     | Images, videos, documents, audio                          |
+| Voice Notes (Dashboard) | ✅ | Record a mic-bubble voice note from the browser (needs `MEDIA_CONVERSION_ENABLED=true`, see [docs/32](./docs/32-voice-recording.md)) |
 | Message Reactions | ✅     | React to messages with emoji                              |
 | Message Editing   | ✅     | Send edits + live `message.edited` events on both engines |
 | Bulk Messaging    | ✅     | Send to multiple recipients                               |

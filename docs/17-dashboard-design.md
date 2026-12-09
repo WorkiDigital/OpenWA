@@ -499,6 +499,15 @@ panel, the remove button of a staged file, the close button of the reply banner)
 the message field, except after a tap, which would raise a phone's keyboard; Escape on an emoji does
 the same, and so does starting a reply from the menu of a message.
 
+When the field is empty and nothing is staged, the Send button is a microphone instead: pressing it
+records a voice note through `getUserMedia`/`MediaRecorder` (`hooks/useAudioRecorder.ts`), shows an
+elapsed timer with cancel/stop controls while recording, then a play/pause preview with discard/send
+controls once stopped. Sending posts the recorded bytes to
+`POST /sessions/:sessionId/media/convert/voice` — the gateway transcodes them to Ogg/Opus with ffmpeg,
+the one container WhatsApp renders a playable mic bubble for — and sends the result through
+`send-audio` with `ptt: true`. See `docs/32-voice-recording.md` for the full flow, the server
+requirements (`MEDIA_CONVERSION_ENABLED`, ffmpeg) and the API key role/capability it needs.
+
 The message thread is paged. `useChatMessages` is a `useInfiniteQuery` whose cursor is the number
 of DB rows fetched so far, not the length of the rendered list — the thread also carries engine
 history and drops the duplicates between the two, so its length is not an offset the gateway would

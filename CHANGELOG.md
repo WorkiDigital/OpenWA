@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Dashboard: the chat composer can record and send a real WhatsApp voice note (mic bubble + waveform) from the browser's microphone, converted server-side to Ogg/Opus through the existing `POST /media/convert/voice` — requires `MEDIA_CONVERSION_ENABLED=true` and an operator/admin key with `media:convert` (docs/32-voice-recording.md). Attaching an existing audio file is unchanged.
+
 ## [0.34.0] - 2026-12-01
 
 ### Upgrade notes (behavior changes)
