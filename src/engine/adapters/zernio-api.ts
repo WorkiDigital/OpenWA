@@ -1,0 +1,171 @@
+/**
+ * Minimal, dependency-free REST client for the three Zernio endpoints the Zernio engine needs.
+ * No `@zernio/node` dependency: the surface used here is three calls, confirmed against Zernio's
+ * public OpenAPI spec and Node SDK source (github.com/zernio-dev/openapi-specs,
+ * github.com/zernio-dev/zernio-node) rather than guessed. Base URL and auth: `https://zernio.com/api`,
+ * `Authorization: Bearer <apiKey>`.
+ */
+
+import { EngineRefusedError } from '../../common/errors/engine-refused.error';
+import { EngineTransportError } from '../../common/errors/engine-transport.error';
+
+const DEFAULT_BASE_URL = 'https://zernio.com/api';
+
+export interface ZernioClientConfig {
+  apiKey: string;
+  baseURL?: string;
+}
+
+export interface ZernioNumberInfo {
+  displayPhoneNumber: string | null;
+  verifiedName: string | null;
+  status: string | null;
+  canSendMessage: string | null;
+}
+
+export interface ZernioSendResult {
+  messageId: string;
+  conversationId: string;
+}
+
+/** One attachment destined for Zernio's `attachmentType` enum. */
+export type ZernioAttachmentType = 'image' | 'video' | 'audio' | 'file';
+
+async function zernioFetch(
+  config: ZernioClientConfig,
+  method: 'GET' | 'POST' | 'PATCH',
+  path: string,
+  body?: unknown,
+): Promise<unknown> {
+  const url = `${config.baseURL ?? DEFAULT_BASE_URL}${path}`;
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method,
+      headers: {
+        Authorization: `Bearer ${config.apiKey}`,
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch (error) {
+    throw new EngineTransportError(`Zernio request failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  const text = await response.text();
+  let parsed: unknown;
+  try {
+    parsed = text ? JSON.parse(text) : undefined;
+  } catch {
+    parsed = undefined;
+  }
+  if (!response.ok) {
+    const detail =
+      parsed && typeof parsed === 'object' && 'error' in parsed
+        ? String((parsed as { error: unknown }).error)
+        : text || response.statusText;
+    throw new EngineRefusedError(`Zernio API refused ${method} ${path}: ${response.status} ${detail}`);
+  }
+  return parsed;
+}
+
+/** `GET /v1/whatsapp/number-info` — live snapshot of a connected number, used to confirm the account on session create and on each liveness probe. */
+export async function getWhatsAppNumberInfo(config: ZernioClientConfig, accountId: string): Promise<ZernioNumberInfo> {
+  const query = new URLSearchParams({ accountId }).toString();
+  const data = (await zernioFetch(config, 'GET', `/v1/whatsapp/number-info?${query}`)) as {
+    phone?: {
+      display_phone_number?: string;
+      verified_name?: string;
+      name_status?: string;
+      health_status?: { can_send_message?: string };
+    };
+  };
+  return {
+    displayPhoneNumber: data.phone?.display_phone_number ?? null,
+    verifiedName: data.phone?.verified_name ?? null,
+    status: data.phone?.name_status ?? null,
+    canSendMessage: data.phone?.health_status?.can_send_message ?? null,
+  };
+}
+
+/**
+ * `POST /v1/inbox/conversations` — starts (or, per Zernio's own contract, resumes) a conversation
+ * with `participantId` and sends `message` as a Direct Send UTILITY message (`category: 'utility'`),
+ * which Meta accepts without a pre-approved template. Used for every first text send to a chat this
+ * adapter instance has not already resolved a conversation id for.
+ *
+ * Known platform limit (not an adapter bug): Direct Send is UTILITY-only — no marketing content — and
+ * only works on a WhatsApp Business Account Meta has made eligible for it. An ineligible account gets
+ * `DIRECT_SEND_NOT_ELIGIBLE`/`DIRECT_SEND_BLOCKED` back from Zernio, surfaced here as an
+ * EngineRefusedError the caller sees as its own send failure.
+ */
+export async function createInboxConversation(
+  config: ZernioClientConfig,
+  accountId: string,
+  participantId: string,
+  message: string,
+): Promise<ZernioSendResult> {
+  const data = (await zernioFetch(config, 'POST', '/v1/inbox/conversations', {
+    accountId,
+    participantId,
+    message,
+    category: 'utility',
+  })) as { data?: { messageId?: string; conversationId?: string } };
+  if (!data.data?.conversationId || !data.data?.messageId) {
+    throw new EngineRefusedError('Zernio createInboxConversation returned no conversationId/messageId');
+  }
+  return { messageId: data.data.messageId, conversationId: data.data.conversationId };
+}
+
+/**
+ * `POST /v1/inbox/conversations/{conversationId}/messages` — sends into an EXISTING conversation.
+ * Used for every text send once a conversation id is already known, and for every media send
+ * (media has no equivalent on createInboxConversation).
+ */
+export async function sendInboxMessage(
+  config: ZernioClientConfig,
+  conversationId: string,
+  accountId: string,
+  body: { message?: string; attachmentUrl?: string; attachmentType?: ZernioAttachmentType },
+): Promise<ZernioSendResult> {
+  const data = (await zernioFetch(config, 'POST', `/v1/inbox/conversations/${encodeURIComponent(conversationId)}/messages`, {
+    accountId,
+    category: body.message ? 'utility' : undefined,
+    ...body,
+  })) as { data?: { messageId?: string } } & { messageId?: string };
+  const messageId = data.data?.messageId ?? data.messageId;
+  if (!messageId) throw new EngineRefusedError('Zernio sendInboxMessage returned no messageId');
+  return { messageId, conversationId };
+}
+
+/**
+ * `POST /v1/media/upload-direct` (multipart) — uploads raw bytes and returns a public URL, since
+ * Zernio's `attachmentUrl` must be publicly reachable and OpenWA callers hand this adapter base64 or
+ * a Buffer, not a hosted link. Practical cap ~4.5 MB (Zernio's own limit for this endpoint; a larger
+ * file needs its presign endpoint, out of scope here).
+ */
+export async function uploadMediaDirect(
+  config: ZernioClientConfig,
+  data: Buffer,
+  mimetype: string,
+  filename: string,
+): Promise<string> {
+  const form = new FormData();
+  form.append('file', new Blob([new Uint8Array(data)], { type: mimetype }), filename);
+  const url = `${config.baseURL ?? DEFAULT_BASE_URL}/v1/media/upload-direct`;
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${config.apiKey}` },
+      body: form,
+    });
+  } catch (error) {
+    throw new EngineTransportError(`Zernio media upload failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  const text = await response.text();
+  const parsed = text ? (JSON.parse(text) as { url?: string }) : {};
+  if (!response.ok || !parsed.url) {
+    throw new EngineRefusedError(`Zernio media upload refused: ${response.status} ${text}`);
+  }
+  return parsed.url;
+}

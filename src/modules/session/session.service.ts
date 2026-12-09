@@ -583,6 +583,19 @@ export class SessionService implements OnModuleDestroy, OnModuleInit, OnApplicat
       throw new ConflictException(`Session with name '${dto.name}' already exists`);
     }
 
+    // A Zernio session carries its engine choice in `config` (see docs/33-zernio-official-engine.md)
+    // rather than through QR pairing, so it needs the account id and API key up front — caught here
+    // rather than surfacing as an opaque failure once the session is started.
+    const configRecord = dto.config as { engine?: unknown; zernioAccountId?: unknown; zernioApiKey?: unknown } | undefined;
+    if (configRecord?.engine === 'zernio') {
+      if (typeof configRecord.zernioAccountId !== 'string' || !configRecord.zernioAccountId) {
+        throw new BadRequestException("config.zernioAccountId is required when config.engine is 'zernio'");
+      }
+      if (typeof configRecord.zernioApiKey !== 'string' || !configRecord.zernioApiKey) {
+        throw new BadRequestException("config.zernioApiKey is required when config.engine is 'zernio'");
+      }
+    }
+
     const session = this.sessionRepository.create({
       name: dto.name,
       config: dto.config || {},

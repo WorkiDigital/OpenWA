@@ -91,6 +91,19 @@ export class SessionResponseDto {
   })
   restriction?: AccountRestrictionDto | null;
 
+  @ApiPropertyOptional({
+    type: String,
+    description:
+      "This session's engine: 'whatsapp-web.js' or 'baileys' for an ordinary (unofficial) session, or 'zernio' " +
+      'for one that sends through the official Meta WhatsApp Cloud API via Zernio (see docs/33-zernio-official-engine.md). ' +
+      "Absent for every session created before this field existed, which all run the deployment's ENGINE_TYPE. " +
+      "Read from the session's own `config.engine`; no other part of `config` (in particular, a Zernio session's " +
+      'API key) is ever exposed by this or any other response.',
+    example: 'zernio',
+    nullable: true,
+  })
+  engine?: string | null;
+
   @ApiProperty({
     description:
       'Whether the gateway currently holds a live engine for this session: an engine in the answering ' +
@@ -141,6 +154,7 @@ export class SessionResponseDto {
           }
         : null,
       engineLoaded,
+      engine: typeof (session.config as { engine?: unknown } | undefined)?.engine === 'string' ? (session.config as { engine: string }).engine : null,
     };
   }
 }
