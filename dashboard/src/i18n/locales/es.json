@@ -470,6 +470,10 @@
     "subtitle": "Gestiona tus sesiones de WhatsApp y conexiones por código QR",
     "feedDisconnected": "Actualizaciones en vivo desconectadas",
     "newSession": "Nueva sesión",
+
+    "engineOfficial": "Official",
+
+    "engineOfficialHint": "Sends through the official Meta WhatsApp Business Cloud API via Zernio, not WhatsApp Web.",
     "searchPlaceholder": "Buscar sesiones...",
     "filter": {
       "all": "Todos los estados",
@@ -494,7 +498,27 @@
       "successDesc": "Sesión \"{{name}}\" creada correctamente",
       "errorTitle": "Error al crear",
       "errorDefault": "No se pudo crear la sesión",
-      "tooShort": "El nombre debe tener al menos 3 caracteres."
+      "tooShort": "El nombre debe tener al menos 3 caracteres.",
+
+      "engine": {
+
+        "label": "Engine",
+
+        "default": "WhatsApp (unofficial)",
+
+        "zernio": "Zernio (official Meta Cloud API)",
+
+        "zernioHint": "Sends through the official WhatsApp Business Cloud API via Zernio, not WhatsApp Web, no QR pairing. See docs/33-zernio-official-engine.md for scope and limitations.",
+
+        "accountIdLabel": "Zernio account ID",
+
+        "accountIdPlaceholder": "e.g., 6b171a08c4f963365c7a1573",
+
+        "apiKeyLabel": "Zernio API key",
+
+        "apiKeyPlaceholder": "Your Zernio API key"
+
+      }
     },
     "delete": {
       "title": "Confirmar eliminación",

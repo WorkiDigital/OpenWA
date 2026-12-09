@@ -55,11 +55,17 @@ export interface SessionProxy {
 export interface CreateSessionOptions {
   proxyUrl?: string;
   proxyType?: SessionProxyType;
+  /** 'zernio' sends this session through the official Meta WhatsApp Cloud API via Zernio instead of the unofficial engine; requires zernioAccountId + zernioApiKey. */
+  engine?: 'zernio';
+  zernioAccountId?: string;
+  zernioApiKey?: string;
 }
 
 export interface Session {
   id: string;
   name: string;
+  /** This session's engine ('zernio' for an official-API session), or absent/null for an ordinary one. See docs/33-zernio-official-engine.md. */
+  engine?: string | null;
   status:
     | 'created'
     | 'initializing'
@@ -1044,6 +1050,9 @@ export const sessionApi = {
       body: JSON.stringify({
         name,
         ...(options?.proxyUrl ? { proxyUrl: options.proxyUrl } : {}),
+        ...(options?.engine === 'zernio'
+          ? { config: { engine: 'zernio', zernioAccountId: options.zernioAccountId, zernioApiKey: options.zernioApiKey } }
+          : {}),
       }),
     }),
   delete: (id: string) => request<void>(`/sessions/${enc(id)}`, { method: 'DELETE' }),

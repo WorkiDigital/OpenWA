@@ -323,6 +323,24 @@
   max-width: 100%;
 }
 
+/* Marks a session that sends through the official Meta WhatsApp Cloud API via Zernio (see
+   docs/33-zernio-official-engine.md), beside its name in the session switcher. */
+.chats-page .engine-badge-official {
+  display: inline-flex;
+  align-items: center;
+  margin-inline-start: 0.4rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: 20px;
+  font-size: 0.65rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  background: rgba(37, 99, 235, 0.12);
+  color: var(--primary-text, #1d4ed8);
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
 .chats-page .session-phone {
   font-size: 0.875rem;
   color: var(--chat-meta);

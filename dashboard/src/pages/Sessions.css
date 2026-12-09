@@ -663,6 +663,21 @@
   }
 }
 
+/* Marks a session that sends through the official Meta WhatsApp Cloud API via Zernio, next to the
+   unofficial-engine sessions it otherwise looks identical to (see docs/33-zernio-official-engine.md). */
+.sessions-page .engine-badge-official {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.6rem;
+  border-radius: 20px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  background: rgba(37, 99, 235, 0.12);
+  color: var(--primary-text, #1d4ed8);
+}
+
 /* Status Pill for Card Headers. The detail modal's .status-badge takes the same tint for each status below,
    except disconnected (its own grey above) and action_required (a lighter tint of its own). */
 .sessions-page .status-pill {
