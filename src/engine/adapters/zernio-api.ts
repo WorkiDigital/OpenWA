@@ -177,6 +177,83 @@ export async function listWebhookSettings(config: ZernioClientConfig): Promise<A
     .map(item => ({ id: item._id ?? item.id ?? '', url: item.url, secret: item.secret, isActive: item.isActive !== false }));
 }
 
+export interface ZernioConversationSummary {
+  id: string;
+  participantId: string | null;
+}
+
+/**
+ * `GET /v1/inbox/conversations` — one page of this account's conversations, confirmed against
+ * `@zernio/node`'s `ListInboxConversationsData`/`ListInboxConversationsResponse` (query: `accountId`,
+ * `cursor`, `limit` up to 100, `platform`, `sortOrder`; response: `{ data: [...], pagination:
+ * { hasMore, nextCursor } }`). Used only for the one-off history backfill (`ZernioAdapter.syncHistory`)
+ * — everyday chat listing is served from the gateway's own stored messages instead (`getChats`).
+ */
+export async function listInboxConversations(
+  config: ZernioClientConfig,
+  accountId: string,
+  cursor?: string,
+): Promise<{ conversations: ZernioConversationSummary[]; nextCursor: string | null }> {
+  const query = new URLSearchParams({ accountId, platform: 'whatsapp', limit: '100' });
+  if (cursor) query.set('cursor', cursor);
+  const data = (await zernioFetch(config, 'GET', `/v1/inbox/conversations?${query.toString()}`)) as {
+    data?: Array<{ id?: string; participantId?: string }>;
+    pagination?: { hasMore?: boolean; nextCursor?: string | null };
+  };
+  const conversations = (data.data ?? [])
+    .filter((item): item is { id: string; participantId?: string } => typeof item.id === 'string')
+    .map(item => ({ id: item.id, participantId: item.participantId ?? null }));
+  return { conversations, nextCursor: data.pagination?.hasMore ? (data.pagination.nextCursor ?? null) : null };
+}
+
+export interface ZernioHistoryMessage {
+  id: string;
+  message: string | null;
+  direction: 'incoming' | 'outgoing' | null;
+  createdAt: string | null;
+  attachments: unknown;
+}
+
+/**
+ * `GET /v1/inbox/conversations/{conversationId}/messages` — one page of a conversation's history,
+ * oldest first (`sortOrder: 'asc'`, Zernio's own default), confirmed against `@zernio/node`'s
+ * `GetInboxConversationMessagesData`/`...Response` (query: `accountId`, `cursor`, `limit` up to 100;
+ * response: `{ messages: [...], pagination: { hasMore, nextCursor } }`). Message fields here are named
+ * differently from the webhook's `InboxWebhookMessage` (`message` not `text`, `createdAt` not
+ * `sent_at`, `direction` instead of inferring it, `id` is already the platform message id) — mapped by
+ * `ZernioAdapter.syncHistory`, not reused from the webhook mapping.
+ */
+export async function getInboxConversationMessages(
+  config: ZernioClientConfig,
+  conversationId: string,
+  accountId: string,
+  cursor?: string,
+): Promise<{ messages: ZernioHistoryMessage[]; nextCursor: string | null }> {
+  const query = new URLSearchParams({ accountId, sortOrder: 'asc', limit: '100' });
+  if (cursor) query.set('cursor', cursor);
+  const data = (await zernioFetch(
+    config,
+    'GET',
+    `/v1/inbox/conversations/${encodeURIComponent(conversationId)}/messages?${query.toString()}`,
+  )) as {
+    messages?: Array<{ id?: string; message?: string | null; direction?: string; createdAt?: string; attachments?: unknown }>;
+    pagination?: { hasMore?: boolean; nextCursor?: string | null };
+  };
+  const messages = (data.messages ?? [])
+    .filter((item): item is NonNullable<typeof item> & { id: string } => typeof item.id === 'string')
+    .map(item => ({
+      id: item.id,
+      message: item.message ?? null,
+      direction: (item.direction === 'incoming' || item.direction === 'outgoing' ? item.direction : null) as
+        | 'incoming'
+        | 'outgoing'
+        | null,
+      createdAt: item.createdAt ?? null,
+      attachments: item.attachments,
+    }));
+  return { messages, nextCursor: data.pagination?.hasMore ? (data.pagination.nextCursor ?? null) : null };
+}
+
 /**
  * `POST /v1/media/upload-direct` (multipart) — uploads raw bytes and returns a public URL, since
  * Zernio's `attachmentUrl` must be publicly reachable and OpenWA callers hand this adapter base64 or

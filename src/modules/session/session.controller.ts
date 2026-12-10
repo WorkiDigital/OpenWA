@@ -714,6 +714,33 @@ export class SessionController {
     return paginate(visible, limit ? parseInt(limit, 10) : undefined, skip);
   }
 
+  @Capability(ApiKeyCapability.SESSIONS_LIFECYCLE)
+  @Post(':sessionId/zernio/sync-history')
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Import a Zernio session\'s pre-existing WhatsApp history into the gateway',
+    description:
+      'One-off backfill: walks every conversation this Zernio account already holds on WhatsApp and ' +
+      'every message in each, storing them exactly as a live inbound/outbound message would be ' +
+      '(so they appear in GET :sessionId/chats and the dashboard). Never runs on its own — only this ' +
+      'call triggers it. Synchronous: bounded to 200 conversations / 2000 messages, `truncated: true` ' +
+      'when either cap was hit (oldest history is what gets left out, since Zernio lists newest first).',
+  })
+  @ApiParam({ name: 'sessionId', description: 'Session ID' })
+  @ApiResponse({
+    status: 200,
+    description: 'History import finished (or ran out of its message/conversation budget — see `truncated`).',
+  })
+  @ApiResponse({ status: 400, description: 'Not a Zernio-engine session.' })
+  @ApiResponse({ status: 404, description: 'Session not found' })
+  @ApiResponse({ status: 409, description: ENGINE_NOT_READY_409 })
+  async syncZernioHistory(
+    @Param('sessionId', SessionIdPipe) id: string,
+  ): Promise<{ conversations: number; messages: number; truncated: boolean }> {
+    return this.sessionService.syncZernioHistory(id);
+  }
+
   @ChatScoped('fenced')
   @Capability(ApiKeyCapability.CHATS_MANAGE)
   @Post(':sessionId/chats/read')

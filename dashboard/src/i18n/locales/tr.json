@@ -638,6 +638,15 @@
       "passkey_required": "Geçiş anahtarı gerekli",
       "passkey_required_note": "WhatsApp, bu cihazın bağlanmasını tamamlamak için bir geçiş anahtarı istedi. OpenWA bu isteğe yanıt veremez, bu yüzden yeni bir kodla yeniden denemek bağlantıyı tamamlamaz.",
       "until": "{{date}} tarihine kadar"
+    },
+    "zernioHistorySync": {
+      "action": "Sync history",
+      "syncing": "Syncing…",
+      "hint": "Import this account's pre-existing WhatsApp conversations and messages from Zernio into this dashboard.",
+      "successTitle": "History sync finished",
+      "success": "Imported {{messages}} message(s) across {{conversations}} conversation(s).",
+      "successTruncated": "Imported {{messages}} message(s) across {{conversations}} conversation(s) — stopped at the safety limit; some older history may be missing.",
+      "errorTitle": "History sync failed"
     }
   },
   "webhooks": {

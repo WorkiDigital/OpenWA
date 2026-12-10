@@ -643,6 +643,15 @@
       "passkey_required": "Se requiere una llave de acceso",
       "passkey_required_note": "WhatsApp pidió una llave de acceso para terminar de vincular este dispositivo. OpenWA no puede responder a esa solicitud, así que intentarlo de nuevo con un código nuevo no completará la vinculación.",
       "until": "hasta {{date}}"
+    },
+    "zernioHistorySync": {
+      "action": "Sync history",
+      "syncing": "Syncing…",
+      "hint": "Import this account's pre-existing WhatsApp conversations and messages from Zernio into this dashboard.",
+      "successTitle": "History sync finished",
+      "success": "Imported {{messages}} message(s) across {{conversations}} conversation(s).",
+      "successTruncated": "Imported {{messages}} message(s) across {{conversations}} conversation(s) — stopped at the safety limit; some older history may be missing.",
+      "errorTitle": "History sync failed"
     }
   },
   "webhooks": {
