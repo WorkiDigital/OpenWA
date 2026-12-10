@@ -119,7 +119,7 @@ export class EngineFactory implements OnModuleInit {
       main: 'index.ts',
       provides: ['whatsapp-engine'],
     };
-    this.pluginLoader.registerBuiltInPlugin(zernioManifest, new ZernioPlugin(), engineConfig);
+    this.pluginLoader.registerBuiltInPlugin(zernioManifest, new ZernioPlugin(this.storedChatPreviews), engineConfig);
 
     // Auto-enable the configured deployment-wide engine, AND zernio unconditionally: unlike
     // whatsapp-web.js/baileys, zernio is chosen per-session (see EngineCreateOptions.engineType), so

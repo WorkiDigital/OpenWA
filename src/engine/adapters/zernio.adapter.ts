@@ -47,6 +47,7 @@ import {
   type ZernioAttachmentType,
 } from './zernio-api';
 import { chatKind, userPart } from '../identity/wa-id';
+import type { StoredChatPreviewSource } from './baileys-stored-chat-previews.service';
 
 /** One `InboxWebhookMessage`-shaped delivery, best-effort per Zernio's documented (not fully published)
  * schema — see {@link ZernioAdapter.handleInboundWebhookMessage}. Every field is read defensively. */
@@ -97,7 +98,18 @@ export class ZernioAdapter implements IWhatsAppEngine {
   /** Conversation ids this instance has resolved, keyed by chatId (a WhatsApp phone number). In-memory only: lost on restart, so the next send to a chat re-resolves it via createInboxConversation. Documented limitation. */
   private readonly conversations = new Map<string, string>();
 
-  constructor(private readonly config: ZernioAdapterConfig) {}
+  constructor(
+    private readonly config: ZernioAdapterConfig,
+    /**
+     * Read port over the `messages` table: the Cloud API has no "list my chats" call of its own, so
+     * `getChats` is served entirely from what this gateway has already stored (inbound webhook
+     * deliveries and this session's own sends) — never a live Zernio request. Optional only so a
+     * caller that builds a `ZernioAdapter` directly (tests) need not supply one; `getChats` then
+     * answers an empty list rather than throwing, since nothing here depends on the Cloud API being
+     * reachable.
+     */
+    private readonly storedChatPreviews?: StoredChatPreviewSource,
+  ) {}
 
   private unsupported(method: string): Promise<never> {
     return Promise.reject(new EngineNotSupportedError(method));
@@ -497,8 +509,16 @@ export class ZernioAdapter implements IWhatsAppEngine {
     return this.unsupported('checkNumberExists');
   }
 
-  getNumberId(): Promise<string | null> {
-    return this.unsupported('getNumberId');
+  /**
+   * The Cloud API has no "does this number have WhatsApp" pre-check the way WhatsApp Web does —
+   * sending is the only way to find out, and the send path's own error handling covers a number that
+   * turns out not to have WhatsApp. So this normalizes digits and answers the neutral chat id directly,
+   * never refusing a well-formed number and never asking Zernio anything.
+   */
+  async getNumberId(number: string): Promise<string | null> {
+    this.ensureReady();
+    const digits = number.replace(/\D/g, '');
+    return digits.length >= 5 ? `${digits}@c.us` : null;
   }
 
   resolveContactPhone(): Promise<string | null> {
@@ -805,8 +825,31 @@ export class ZernioAdapter implements IWhatsAppEngine {
   // Chats
   // ---------------------------------------------------------------------------
 
-  getChats(): Promise<ChatSummary[]> {
-    return this.unsupported('getChats');
+  /**
+   * Served from the gateway's own `messages` table (see {@link StoredChatPreviewSource}), never a live
+   * Zernio request: the Cloud API has no "list my chats" call. A session with no stored message yet —
+   * brand new, or one whose only traffic predates this slice — answers an empty list, not an error.
+   */
+  async getChats(): Promise<ChatSummary[]> {
+    this.ensureReady();
+    if (!this.storedChatPreviews) return [];
+    const digits = (this.phone ?? '').replace(/\D/g, '');
+    if (!digits) return [];
+    const ownIds = [`${digits}@c.us`, digits];
+    const previews = await this.storedChatPreviews.latestPerChat(this.config.sessionId, ownIds, 0);
+    return previews.map(preview => ({
+      id: preview.chatId,
+      name: preview.name ?? userPart(preview.chatId),
+      isGroup: false,
+      kind: chatKind(preview.chatId),
+      unreadCount: 0,
+      timestamp: preview.timestamp,
+      ...(preview.body ? { lastMessage: preview.body } : {}),
+      ...(preview.type ? { lastMessageType: preview.type } : {}),
+      archived: false,
+      pinned: false,
+      muted: false,
+    }));
   }
 
   sendSeen(): Promise<boolean> {
