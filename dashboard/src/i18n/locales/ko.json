@@ -638,6 +638,15 @@
       "passkey_required": "패스키 필요",
       "passkey_required_note": "WhatsApp이 이 기기 연결을 완료하기 위해 패스키를 요청했습니다. OpenWA는 이 요청에 응답할 수 없으므로 새 코드로 다시 시도해도 연결이 완료되지 않습니다.",
       "until": "{{date}}까지"
+    },
+    "zernioHistorySync": {
+      "action": "Sync history",
+      "syncing": "Syncing…",
+      "hint": "Import this account's pre-existing WhatsApp conversations and messages from Zernio into this dashboard.",
+      "successTitle": "History sync finished",
+      "success": "Imported {{messages}} message(s) across {{conversations}} conversation(s).",
+      "successTruncated": "Imported {{messages}} message(s) across {{conversations}} conversation(s) — stopped at the safety limit; some older history may be missing.",
+      "errorTitle": "History sync failed"
     }
   },
   "webhooks": {

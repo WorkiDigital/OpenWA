@@ -469,6 +469,15 @@
     "engineOfficialHint": "Sends through the official Meta WhatsApp Business Cloud API via Zernio, not WhatsApp Web.",
     "zernioWebhookLabel": "Zernio inbound webhook URL",
     "zernioWebhookHint": "Register this exact URL in Zernio (Settings > Webhooks) if it was not registered automatically, so messages sent to this number appear here.",
+    "zernioHistorySync": {
+      "action": "Sync history",
+      "syncing": "Syncing…",
+      "hint": "Import this account's pre-existing WhatsApp conversations and messages from Zernio into this dashboard.",
+      "successTitle": "History sync finished",
+      "success": "Imported {{messages}} message(s) across {{conversations}} conversation(s).",
+      "successTruncated": "Imported {{messages}} message(s) across {{conversations}} conversation(s) — stopped at the safety limit; some older history may be missing.",
+      "errorTitle": "History sync failed"
+    },
     "searchPlaceholder": "Search sessions...",
     "filter": {
       "all": "All Status",

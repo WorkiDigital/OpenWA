@@ -474,6 +474,15 @@
     "engineOfficialHint": "Envia pela API oficial do WhatsApp Business Cloud (Meta) via Zernio, não pelo WhatsApp Web.",
     "zernioWebhookLabel": "URL do webhook de entrada da Zernio",
     "zernioWebhookHint": "Cadastre essa URL exata na Zernio (Configurações > Webhooks) se ela não foi registrada automaticamente, para que mensagens recebidas nesse número apareçam aqui.",
+    "zernioHistorySync": {
+      "action": "Sincronizar histórico",
+      "syncing": "Sincronizando…",
+      "hint": "Importa as conversas e mensagens que já existiam nessa conta na Zernio para este painel.",
+      "successTitle": "Sincronização de histórico concluída",
+      "success": "{{messages}} mensagem(ns) importada(s) em {{conversations}} conversa(s).",
+      "successTruncated": "{{messages}} mensagem(ns) importada(s) em {{conversations}} conversa(s) — parou no limite de segurança; pode faltar histórico mais antigo.",
+      "errorTitle": "Falha na sincronização de histórico"
+    },
     "searchPlaceholder": "Pesquisar sessões...",
     "filter": {
       "all": "Todos os status",

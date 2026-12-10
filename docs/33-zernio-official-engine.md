@@ -179,6 +179,39 @@ own `zernioAccountId` — logged, not silently accepted, if it names a different
 names no account id at all is still processed (routing-by-URL is itself a real signal), with a debug
 log noting the cross-check could not be made.
 
+### 33.5.2 Backfilling pre-existing history
+
+The webhook (§33.5) only covers messages that arrive *after* it exists. Anything that happened on the
+WhatsApp number through Zernio before the session's webhook was registered — or during a stretch it
+was broken — is invisible to `getChats`/the dashboard's Chats page until it is imported. `POST
+/sessions/:sessionId/zernio/sync-history` (`SESSIONS_LIFECYCLE` capability, `OPERATOR` role, `400` for
+a non-Zernio session) does that import, on demand — it never runs on its own, not on session create and
+not on start, so an operator is never surprised by a large backfill they did not ask for. The dashboard
+exposes it as a "Sync history" button on a Zernio session's card, shown only while the session is
+started.
+
+It walks `GET /v1/inbox/conversations` (one page of this account's WhatsApp conversations at a time,
+`cursor`-paginated) and, for each, `GET /v1/inbox/conversations/{id}/messages` (oldest first), mapping
+every message — both directions — to the gateway's neutral `IncomingMessage` and feeding it to
+`callbacks.onMessage`, the same entry point a live webhook delivery or a Baileys/whatsapp-web.js inbound
+message uses. A message already stored (its id round-trips byte for byte with what the webhook and
+`sendTextMessage`/`sendMedia` report) is simply overwritten by the existing persistence layer's own
+upsert — no separate dedup here. `direction: "outgoing"` becomes `fromMe: true`, so a sync also recovers
+this session's own past sends, not only what it received.
+
+Confirmed against `@zernio/node`'s generated types (`ListInboxConversationsData/Response`,
+`GetInboxConversationMessagesData/Response`), not guessed — note the message list's field names differ
+from the webhook's (`message` not `text`, `createdAt` not `sent_at`, an explicit `direction` instead of
+one only the webhook infers), so `ZernioAdapter` maps them with their own function rather than reusing
+`handleInboundWebhookMessage`.
+
+**Bounded, synchronously**: at most 200 conversations and 2000 messages per call (newest conversations
+first, per Zernio's own listing order, so the oldest history is what a cap leaves out). The response
+names `conversations`/`messages` actually imported and `truncated: true` when a cap was hit — call it
+again to keep walking a conversation list, though a conversation already fully imported re-reads its
+messages for free (cheap, no duplicate rows) rather than being skippable outright in this slice. An
+account with more history than the caps allow needs more than one call; this is not automated yet.
+
 ## 33.6 Known platform and implementation limits
 
 - **Direct Send is UTILITY-only.** Meta's Direct Send (used here so a brand-new number needs no

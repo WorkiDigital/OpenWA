@@ -638,6 +638,15 @@
       "passkey_required": "Passkey diperlukan",
       "passkey_required_note": "WhatsApp meminta passkey untuk menyelesaikan penautan perangkat ini. OpenWA tidak dapat menjawab permintaan itu, sehingga mencoba lagi dengan kode baru tidak akan menyelesaikan penautan.",
       "until": "sampai {{date}}"
+    },
+    "zernioHistorySync": {
+      "action": "Sync history",
+      "syncing": "Syncing…",
+      "hint": "Import this account's pre-existing WhatsApp conversations and messages from Zernio into this dashboard.",
+      "successTitle": "History sync finished",
+      "success": "Imported {{messages}} message(s) across {{conversations}} conversation(s).",
+      "successTruncated": "Imported {{messages}} message(s) across {{conversations}} conversation(s) — stopped at the safety limit; some older history may be missing.",
+      "errorTitle": "History sync failed"
     }
   },
   "webhooks": {

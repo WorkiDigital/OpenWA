@@ -649,6 +649,15 @@
       "passkey_required": "נדרש מפתח גישה",
       "passkey_required_note": "WhatsApp ביקש מפתח גישה כדי להשלים את קישור המכשיר. OpenWA אינו יכול להשיב לבקשה הזו, ולכן ניסיון נוסף עם קוד חדש לא ישלים את הקישור.",
       "until": "עד {{date}}"
+    },
+    "zernioHistorySync": {
+      "action": "Sync history",
+      "syncing": "Syncing…",
+      "hint": "Import this account's pre-existing WhatsApp conversations and messages from Zernio into this dashboard.",
+      "successTitle": "History sync finished",
+      "success": "Imported {{messages}} message(s) across {{conversations}} conversation(s).",
+      "successTruncated": "Imported {{messages}} message(s) across {{conversations}} conversation(s) — stopped at the safety limit; some older history may be missing.",
+      "errorTitle": "History sync failed"
     }
   },
   "webhooks": {

@@ -1074,6 +1074,10 @@ export const sessionApi = {
   start: (id: string) => request<Session>(`/sessions/${enc(id)}/start`, { method: 'POST' }),
   stop: (id: string) => request<Session>(`/sessions/${enc(id)}/stop`, { method: 'POST' }),
   logout: (id: string) => request<Session>(`/sessions/${enc(id)}/logout`, { method: 'POST' }),
+  syncZernioHistory: (id: string) =>
+    request<{ conversations: number; messages: number; truncated: boolean }>(`/sessions/${enc(id)}/zernio/sync-history`, {
+      method: 'POST',
+    }),
   forceKill: (id: string) => request<Session>(`/sessions/${enc(id)}/force-kill`, { method: 'POST' }),
   getQR: (id: string) => request<{ qrCode: string; status: string }>(`/sessions/${enc(id)}/qr`),
   requestPairingCode: (id: string, phoneNumber: string) =>

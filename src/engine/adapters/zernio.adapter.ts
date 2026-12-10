@@ -41,10 +41,13 @@ import {
 } from '../interfaces/whatsapp-engine.interface';
 import {
   createInboxConversation,
+  getInboxConversationMessages,
   getWhatsAppNumberInfo,
+  listInboxConversations,
   sendInboxMessage,
   uploadMediaDirect,
   type ZernioAttachmentType,
+  type ZernioHistoryMessage,
 } from './zernio-api';
 import { chatKind, userPart } from '../identity/wa-id';
 import type { StoredChatPreviewSource } from './baileys-stored-chat-previews.service';
@@ -377,6 +380,105 @@ export class ZernioAdapter implements IWhatsAppEngine {
     this.callbacks.onMessageAck?.(messageId, status, chatId);
   }
 
+  /**
+   * One-off backfill, triggered manually (`POST /sessions/:id/zernio/sync-history`, never on session
+   * create/start): walks every WhatsApp conversation this Zernio account already holds and every
+   * message in each, feeding them through the same `callbacks.onMessage` a live webhook delivery uses
+   * — so a conversation that existed before this session's webhook was registered (or during a stretch
+   * it was broken) still shows up in `getChats`. Each message carries its own `id` (the platform
+   * message id, confirmed identical to what a webhook delivery and `sendTextMessage`/`sendMedia`
+   * report), so the gateway's existing dedup-by-id keeps a re-run safe — no second dedup layer here.
+   *
+   * Bounded so one account's full history can never hang this call or balloon memory:
+   * `MAX_HISTORY_CONVERSATIONS` conversations, `MAX_HISTORY_MESSAGES` messages total. Hitting either
+   * cap stops the walk where it is (newest conversations are listed first by Zernio, so the oldest
+   * history is what gets left out) and is reported back, not hidden.
+   */
+  async syncHistory(): Promise<{ conversations: number; messages: number; truncated: boolean }> {
+    this.ensureReady();
+    const MAX_HISTORY_CONVERSATIONS = 200;
+    const MAX_HISTORY_MESSAGES = 2000;
+    const myDigits = (this.phone ?? '').replace(/\D/g, '');
+
+    let conversations = 0;
+    let messages = 0;
+    let truncated = false;
+    let conversationCursor: string | undefined;
+
+    conversationLoop: while (conversations < MAX_HISTORY_CONVERSATIONS) {
+      const page = await listInboxConversations(this.config, this.config.accountId, conversationCursor);
+      for (const conversation of page.conversations) {
+        if (conversations >= MAX_HISTORY_CONVERSATIONS) {
+          truncated = true;
+          break conversationLoop;
+        }
+        conversations++;
+        const participantDigits = (conversation.participantId ?? '').replace(/\D/g, '');
+        if (participantDigits.length < 5) {
+          this.logger.warn('Zernio history sync skipped a conversation with no identifiable participant', {
+            sessionId: this.config.sessionId,
+            conversationId: conversation.id,
+          });
+          continue;
+        }
+        const chatId = `${participantDigits}@c.us`;
+        this.conversations.set(chatId, conversation.id);
+
+        let messageCursor: string | undefined;
+        messageLoop: while (true) {
+          if (messages >= MAX_HISTORY_MESSAGES) {
+            truncated = true;
+            break conversationLoop;
+          }
+          const msgPage = await getInboxConversationMessages(this.config, conversation.id, this.config.accountId, messageCursor);
+          for (const historyMessage of msgPage.messages) {
+            if (messages >= MAX_HISTORY_MESSAGES) {
+              truncated = true;
+              break conversationLoop;
+            }
+            this.emitHistoryMessage(historyMessage, chatId, myDigits);
+            messages++;
+          }
+          if (!msgPage.nextCursor) break messageLoop;
+          messageCursor = msgPage.nextCursor;
+        }
+      }
+      if (!page.nextCursor) break conversationLoop;
+      conversationCursor = page.nextCursor;
+    }
+
+    this.logger.log('Zernio history sync finished', {
+      sessionId: this.config.sessionId,
+      conversations,
+      messages,
+      truncated,
+    });
+    return { conversations, messages, truncated };
+  }
+
+  /** Maps one `/v1/inbox/conversations/{id}/messages` row (NOT a webhook payload — different field
+   * names, see {@link getInboxConversationMessages}) to the neutral `IncomingMessage` and hands it to
+   * `callbacks.onMessage`, same as a live delivery. `direction` decides `fromMe` directly instead of
+   * being inferred, since history includes this session's own past sends. */
+  private emitHistoryMessage(historyMessage: ZernioHistoryMessage, chatId: string, myDigits: string): void {
+    const fromMe = historyMessage.direction === 'outgoing';
+    const media = this.extractMedia(historyMessage.attachments);
+    const incoming: IncomingMessage = {
+      id: historyMessage.id,
+      from: fromMe ? `${myDigits}@c.us` : chatId,
+      to: fromMe ? chatId : `${myDigits}@c.us`,
+      chatId,
+      body: historyMessage.message ?? '',
+      type: media ? media.type : 'text',
+      timestamp: this.toUnixSeconds(historyMessage.createdAt),
+      fromMe,
+      isGroup: false,
+      kind: chatKind(chatId),
+      ...(media ? { media: media.media } : {}),
+    };
+    this.callbacks.onMessage?.(incoming);
+  }
+
   /** Best-effort sender phone, digits only — tries every shape Zernio's docs/SDK have shown for `sender`. */
   private extractSenderDigits(message: Record<string, unknown>, conversation: Record<string, unknown>): string | undefined {
     const sender = message.sender;
@@ -421,7 +523,7 @@ export class ZernioAdapter implements IWhatsAppEngine {
     if (!Array.isArray(attachments) || attachments.length === 0) return undefined;
     const first = attachments[0] as Record<string, unknown>;
     const url = asString(pick(first, 'url', 'attachment_url', 'attachmentUrl'));
-    const mimetype = asString(pick(first, 'mimetype', 'mime_type', 'content_type')) ?? 'application/octet-stream';
+    const mimetype = asString(pick(first, 'mimetype', 'mime_type', 'mimeType', 'content_type')) ?? 'application/octet-stream';
     if (!url) return undefined;
     // No bytes are downloaded here (out of scope: would need an authenticated fetch of Zernio's
     // media URL) — the media is reported `omitted`, same contract a size-capped download uses, so a

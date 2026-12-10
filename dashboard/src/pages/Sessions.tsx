@@ -16,6 +16,7 @@ import {
   Unlink,
   Globe,
   AlertCircle,
+  History,
 } from 'lucide-react';
 import {
   sessionApi,
@@ -140,6 +141,7 @@ export function Sessions() {
   // engine exists, and a second click in that window is refused as "already starting" while the first
   // one proceeds.
   const [startingIds, setStartingIds] = useState<ReadonlySet<string>>(new Set());
+  const [syncingHistoryIds, setSyncingHistoryIds] = useState<ReadonlySet<string>>(new Set());
   // Session config is not on the list payload — the API never returns the config column, so it is
   // fetched per session when the detail modal opens rather than N times to render the list.
   const [sessionConfig, setSessionConfig] = useState<SessionConfig | null>(null);
@@ -538,6 +540,32 @@ export function Sessions() {
       );
     } finally {
       setStartingIds(current => {
+        const next = new Set(current);
+        next.delete(id);
+        return next;
+      });
+    }
+  };
+
+  // Manual, one-off: never called from anywhere but this button. Synchronous (the backend bounds it
+  // to 200 conversations / 2000 messages), so the toast reports the final counts, not a started job.
+  const handleSyncZernioHistory = async (id: string) => {
+    setSyncingHistoryIds(current => new Set(current).add(id));
+    try {
+      const result = await sessionApi.syncZernioHistory(id);
+      toast.success(
+        t('sessions.zernioHistorySync.successTitle'),
+        result.truncated
+          ? t('sessions.zernioHistorySync.successTruncated', { conversations: result.conversations, messages: result.messages })
+          : t('sessions.zernioHistorySync.success', { conversations: result.conversations, messages: result.messages }),
+      );
+    } catch (err) {
+      toast.error(
+        t('sessions.zernioHistorySync.errorTitle'),
+        err instanceof Error && err.message ? err.message : t('common.unknownError'),
+      );
+    } finally {
+      setSyncingHistoryIds(current => {
         const next = new Set(current);
         next.delete(id);
         return next;
@@ -1525,6 +1553,19 @@ export function Sessions() {
                     {t('sessions.actions.reconnect')}
                   </button>
                 ) : null}
+                {canWrite && session.engine === 'zernio' && isSessionStarted(session) && (
+                  <button
+                    className="btn-action"
+                    onClick={() => handleSyncZernioHistory(session.id)}
+                    disabled={syncingHistoryIds.has(session.id)}
+                    title={t('sessions.zernioHistorySync.hint')}
+                  >
+                    <History size={16} />
+                    {syncingHistoryIds.has(session.id)
+                      ? t('sessions.zernioHistorySync.syncing')
+                      : t('sessions.zernioHistorySync.action')}
+                  </button>
+                )}
                 {canUnlinkSession(session, canWrite) && (
                   <button className="btn-action danger" onClick={() => setUnlinkConfirmId(session.id)}>
                     <Unlink size={16} />

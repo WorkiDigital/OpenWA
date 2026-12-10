@@ -638,6 +638,15 @@
       "passkey_required": "पासकी आवश्यक",
       "passkey_required_note": "WhatsApp ने इस डिवाइस को लिंक करना पूरा करने के लिए पासकी माँगी है। OpenWA इस अनुरोध का उत्तर नहीं दे सकता, इसलिए नए कोड के साथ दोबारा प्रयास करने से लिंक पूरा नहीं होगा।",
       "until": "{{date}} तक"
+    },
+    "zernioHistorySync": {
+      "action": "Sync history",
+      "syncing": "Syncing…",
+      "hint": "Import this account's pre-existing WhatsApp conversations and messages from Zernio into this dashboard.",
+      "successTitle": "History sync finished",
+      "success": "Imported {{messages}} message(s) across {{conversations}} conversation(s).",
+      "successTruncated": "Imported {{messages}} message(s) across {{conversations}} conversation(s) — stopped at the safety limit; some older history may be missing.",
+      "errorTitle": "History sync failed"
     }
   },
   "webhooks": {

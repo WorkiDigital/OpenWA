@@ -41,6 +41,7 @@ import { setTimeout } from 'node:timers/promises';
 import { randomUUID, randomBytes, createHmac } from 'node:crypto';
 import { EngineTransportError } from '../../common/errors/engine-transport.error';
 import { createWebhookSettings, listWebhookSettings } from '../../engine/adapters/zernio-api';
+import { ZernioAdapter } from '../../engine/adapters/zernio.adapter';
 import { constantTimeEqual } from '../../common/security/constantTimeEqual';
 import { buildZernioWebhookUrl } from '../../engine/adapters/zernio-webhook-url';
 import { ACTIVE_STATUSES, Session, SessionStatus } from './entities/session.entity';
@@ -1916,6 +1917,26 @@ export class SessionService implements OnModuleDestroy, OnModuleInit, OnApplicat
 
   async getChats(id: string, opts: ListOptions = {}): Promise<ChatSummary[]> {
     return paginate(await this.listChats(id, opts.offset), opts.limit, opts.offset);
+  }
+
+  /**
+   * One-off import of a Zernio session's pre-existing WhatsApp history (conversations and messages
+   * that happened before the inbound webhook existed, or during a stretch it was broken) into the
+   * gateway's own `messages` table — see `ZernioAdapter.syncHistory`. Never runs on its own (not on
+   * session create, not on start): only this explicit call triggers it, so an operator isn't
+   * surprised by a large backfill they didn't ask for.
+   */
+  async syncZernioHistory(id: string): Promise<{ conversations: number; messages: number; truncated: boolean }> {
+    const session = await this.findOne(id);
+    const config = session.config as { engine?: unknown } | undefined;
+    if (config?.engine !== 'zernio') {
+      throw new BadRequestException('History sync is only available for a Zernio-engine session');
+    }
+    const engine = this.requireEngine(id);
+    if (!(engine instanceof ZernioAdapter)) {
+      throw new BadRequestException('History sync is only available for a Zernio-engine session');
+    }
+    return engine.syncHistory();
   }
 
   /**

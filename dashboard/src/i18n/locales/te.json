@@ -638,6 +638,15 @@
       "passkey_required": "పాస్‌కీ అవసరం",
       "passkey_required_note": "ఈ పరికరాన్ని లింక్ చేయడం పూర్తి చేయడానికి WhatsApp పాస్‌కీని అడిగింది. OpenWA ఆ అభ్యర్థనకు స్పందించలేదు, కాబట్టి కొత్త కోడ్‌తో మళ్లీ ప్రయత్నించినా లింక్ పూర్తి కాదు.",
       "until": "{{date}} వరకు"
+    },
+    "zernioHistorySync": {
+      "action": "Sync history",
+      "syncing": "Syncing…",
+      "hint": "Import this account's pre-existing WhatsApp conversations and messages from Zernio into this dashboard.",
+      "successTitle": "History sync finished",
+      "success": "Imported {{messages}} message(s) across {{conversations}} conversation(s).",
+      "successTruncated": "Imported {{messages}} message(s) across {{conversations}} conversation(s) — stopped at the safety limit; some older history may be missing.",
+      "errorTitle": "History sync failed"
     }
   },
   "webhooks": {
