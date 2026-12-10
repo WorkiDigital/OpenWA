@@ -678,7 +678,15 @@ export class SessionService implements OnModuleDestroy, OnModuleInit, OnApplicat
     try {
       const registration = await createWebhookSettings(
         { apiKey },
-        { name: `openwa-${saved.name}`.slice(0, 50), url, secret, events: ['message.received'] },
+        {
+          name: `openwa-${saved.name}`.slice(0, 50),
+          url,
+          secret,
+          // `message.received` feeds the chat pipeline (handleInboundWebhookMessage); the three
+          // delivery-status events feed the ack pipeline (handleInboundWebhookStatus) so a sent
+          // message's tick can advance past 'sent' — see docs/33-zernio-official-engine.md.
+          events: ['message.received', 'message.delivered', 'message.read', 'message.failed'],
+        },
       );
       const nextConfig = { ...saved.config, zernioWebhookSecret: secret, zernioWebhookId: registration.id };
       await this.sessionRepository.update(saved.id, { config: nextConfig as QueryDeepPartialEntity<Record<string, unknown>> });

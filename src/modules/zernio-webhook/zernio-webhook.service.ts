@@ -99,7 +99,19 @@ export class ZernioWebhookService {
       return 'bad_payload';
     }
 
-    engine.handleInboundWebhookMessage(payload as Record<string, unknown>);
+    const record = payload as Record<string, unknown>;
+    const event = typeof record.event === 'string' ? record.event : undefined;
+    if (event === 'message.delivered' || event === 'message.read' || event === 'message.failed' || event === 'message.played') {
+      engine.handleInboundWebhookStatus(record);
+    } else if (event === undefined || event === 'message.received') {
+      // No `event` field at all is treated as a message delivery too: an older Zernio payload shape,
+      // or a caller that never set one, still carries a `message` the adapter can read — the same
+      // leniency `handleInboundWebhookMessage` itself already applies (it falls back to the whole
+      // payload when there is no `message` key). Every OTHER named event (`webhook.test`,
+      // `message.sent`, anything not subscribed to) is accepted and dropped: this slice has nothing
+      // to do with it, and silently ignoring an event Zernio might add later is safer than guessing.
+      engine.handleInboundWebhookMessage(record);
+    }
     return 'accepted';
   }
 

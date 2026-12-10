@@ -13,7 +13,7 @@ describe('ZernioWebhookService', () => {
   let sessions: { findOne: jest.Mock; recoverZernioWebhookSecret: jest.Mock };
   let engines: { get: jest.Mock };
   let service: ZernioWebhookService;
-  let adapter: { handleInboundWebhookMessage: jest.Mock };
+  let adapter: { handleInboundWebhookMessage: jest.Mock; handleInboundWebhookStatus: jest.Mock };
 
   beforeEach(() => {
     sessions = {
@@ -23,7 +23,7 @@ describe('ZernioWebhookService', () => {
       }),
       recoverZernioWebhookSecret: jest.fn().mockResolvedValue(null),
     };
-    adapter = { handleInboundWebhookMessage: jest.fn() };
+    adapter = { handleInboundWebhookMessage: jest.fn(), handleInboundWebhookStatus: jest.fn() };
     Object.setPrototypeOf(adapter, ZernioAdapter.prototype);
     engines = { get: jest.fn().mockReturnValue(adapter) };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -129,5 +129,46 @@ describe('ZernioWebhookService', () => {
     // which header name it arrived under.
     const outcome = await service.handle(SESSION_ID, Buffer.from(body), sign(body));
     expect(outcome).toBe('accepted');
+  });
+
+  describe('routing by payload.event', () => {
+    it('routes a message.received delivery to handleInboundWebhookMessage', async () => {
+      const body = JSON.stringify({ event: 'message.received', message: { text: 'oi' } });
+      const outcome = await service.handle(SESSION_ID, Buffer.from(body), sign(body));
+
+      expect(outcome).toBe('accepted');
+      expect(adapter.handleInboundWebhookMessage).toHaveBeenCalledWith({ event: 'message.received', message: { text: 'oi' } });
+      expect(adapter.handleInboundWebhookStatus).not.toHaveBeenCalled();
+    });
+
+    it('routes a payload with no event field to handleInboundWebhookMessage (pre-existing lenient shape)', async () => {
+      const body = JSON.stringify({ message: { text: 'oi' } });
+      const outcome = await service.handle(SESSION_ID, Buffer.from(body), sign(body));
+
+      expect(outcome).toBe('accepted');
+      expect(adapter.handleInboundWebhookMessage).toHaveBeenCalled();
+      expect(adapter.handleInboundWebhookStatus).not.toHaveBeenCalled();
+    });
+
+    it.each(['message.delivered', 'message.read', 'message.failed', 'message.played'])(
+      'routes a %s delivery to handleInboundWebhookStatus, never to handleInboundWebhookMessage',
+      async event => {
+        const body = JSON.stringify({ event, message: { platformMessageId: 'wamid.abc' } });
+        const outcome = await service.handle(SESSION_ID, Buffer.from(body), sign(body));
+
+        expect(outcome).toBe('accepted');
+        expect(adapter.handleInboundWebhookStatus).toHaveBeenCalledWith({ event, message: { platformMessageId: 'wamid.abc' } });
+        expect(adapter.handleInboundWebhookMessage).not.toHaveBeenCalled();
+      },
+    );
+
+    it('accepts an unsubscribed/unknown event (e.g. webhook.test) without calling either handler', async () => {
+      const body = JSON.stringify({ event: 'webhook.test', message: 'This is a test webhook from Zernio' });
+      const outcome = await service.handle(SESSION_ID, Buffer.from(body), sign(body));
+
+      expect(outcome).toBe('accepted');
+      expect(adapter.handleInboundWebhookMessage).not.toHaveBeenCalled();
+      expect(adapter.handleInboundWebhookStatus).not.toHaveBeenCalled();
+    });
   });
 });

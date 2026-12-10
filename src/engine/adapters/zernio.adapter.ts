@@ -334,6 +334,49 @@ export class ZernioAdapter implements IWhatsAppEngine {
     this.callbacks.onMessage?.(incoming);
   }
 
+  /**
+   * A delivery-status webhook for a message THIS session sent (`message.delivered`/`message.read`/
+   * `message.played`/`message.failed` — see `registerZernioWebhook`'s subscribed events). Confirmed
+   * against Zernio's published schema (`WebhookPayloadMessageDeliveryStatus` in `@zernio/node`):
+   * `message.platformMessageId` is the raw Meta wamid, the SAME value `sendTextMessage`/`sendMedia`
+   * return as their `MessageResult.id` — so it is read first, ahead of the internal `message.id`, to
+   * match the id the gateway actually stored the sent row under. Never throws: an ack the gateway
+   * can't place (unrecognized id, no `onMessageAck` wired) is simply not actionable, not an error.
+   *
+   * `message.held` carries no neutral `DeliveryStatus` (it's an interim pacing hold, not a terminal
+   * state — `message.delivered`/`message.failed` follows) and is intentionally not subscribed to, so
+   * it never reaches here.
+   */
+  handleInboundWebhookStatus(payload: ZernioInboundWebhookPayload): void {
+    this.logger.debug('Zernio inbound webhook status payload', { sessionId: this.config.sessionId, payload });
+
+    const message = (pick(payload, 'message') ?? {}) as Record<string, unknown>;
+    const conversation = (pick(payload, 'conversation') ?? {}) as Record<string, unknown>;
+    const event = asString(payload.event);
+    const status = event === 'message.read' || event === 'message.played'
+      ? 'read'
+      : event === 'message.delivered'
+        ? 'delivered'
+        : event === 'message.failed'
+          ? 'failed'
+          : undefined;
+    if (!status) return;
+
+    const messageId = asString(pick(message, 'platform_message_id', 'platformMessageId', 'id')) ?? asString(payload.id);
+    if (!messageId) {
+      this.logger.warn('Zernio delivery-status webhook carried no identifiable message id; dropped', {
+        sessionId: this.config.sessionId,
+        event,
+      });
+      return;
+    }
+
+    const senderDigits = this.extractSenderDigits(message, conversation);
+    const chatId = senderDigits ? `${senderDigits}@c.us` : undefined;
+
+    this.callbacks.onMessageAck?.(messageId, status, chatId);
+  }
+
   /** Best-effort sender phone, digits only — tries every shape Zernio's docs/SDK have shown for `sender`. */
   private extractSenderDigits(message: Record<string, unknown>, conversation: Record<string, unknown>): string | undefined {
     const sender = message.sender;
