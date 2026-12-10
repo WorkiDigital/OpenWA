@@ -101,7 +101,7 @@ export class SessionTakeoverService implements OnApplicationBootstrap, OnModuleD
     // process holds. The adopt loop below is still behind the flag: an operator who disabled
     // auto-start asked for no spontaneous engine starts, not for a dashboard that lies.
     const sweepMs = this.configService?.get<number>('session.takeoverSweepMs', 30_000) ?? 30_000;
-    this.sweepTimer = setInterval(() => {
+    const runSweep = (): void => {
       // At most one sweep at a time: a slow start (Chromium launch) must not stack a second sweep
       // on top of the first — the claim would refuse, but the log noise and DB churn are pointless.
       if (this.sweepInFlight) return;
@@ -115,7 +115,14 @@ export class SessionTakeoverService implements OnApplicationBootstrap, OnModuleD
         .finally(() => {
           this.sweepInFlight = false;
         });
-    }, sweepMs);
+    };
+    // Run once immediately, not just on the timer's first tick (up to takeoverSweepMs away): the
+    // sweep is also what retries a session boot auto-start missed (see sweep()'s call to
+    // sessionService.retryAutoStart), so waiting a full interval before the first attempt costs a
+    // single-replica restart that much extra downtime for no safety benefit — this pass can only ever
+    // adopt what boot auto-start itself was already allowed to.
+    runSweep();
+    this.sweepTimer = setInterval(runSweep, sweepMs);
     this.sweepTimer.unref?.();
   }
 
@@ -135,6 +142,15 @@ export class SessionTakeoverService implements OnApplicationBootstrap, OnModuleD
    */
   async sweep(): Promise<void> {
     if (this.stopping) return;
+
+    // Retry boot auto-start's own scan (claimable + disconnected + linked + not operator-stopped),
+    // which runs exactly once at boot: a session that scan missed (a container recreate interrupted
+    // its launch mid-flight) or whose single attempt failed transiently otherwise never gets another
+    // try. Safe for multi-replica: it is the SAME query boot auto-start uses, built from
+    // ownership.claimableWhere(), which already excludes a row a live peer holds — this never adopts
+    // across a live lease, only retries what this node was already allowed to start.
+    await this.sessionService.retryAutoStart();
+
     const lapsed = await this.ownership.lapsedHeldByOthers();
 
     // Correct the stale statuses BEFORE adopting: a row this pass goes on to start gets its

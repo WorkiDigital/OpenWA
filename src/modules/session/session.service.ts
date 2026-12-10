@@ -214,6 +214,12 @@ export class SessionService implements OnModuleDestroy, OnModuleInit, OnApplicat
 
   /** The detached auto-start run; see onApplicationBootstrap. Awaited by onModuleDestroy. */
   private autoStartRun: Promise<void> = Promise.resolve();
+  /**
+   * True while an auto-start pass (the boot run, or a retry the takeover sweep asked for) is in
+   * flight. Guards against two passes racing the same sequential, throttled Chromium-launch loop —
+   * see retryAutoStart.
+   */
+  private autoStartInFlight = false;
   /** Set at the top of onModuleDestroy so the detached run stops launching further sessions. */
   private shuttingDown = false;
   /**
@@ -395,13 +401,47 @@ export class SessionService implements OnModuleDestroy, OnModuleInit, OnApplicat
     // scales with the session count: the chart's startupProbe budget (statefulset.yaml), which governs
     // boot, is a fixed number of seconds, and the Dockerfile HEALTHCHECK encodes the same expectation.
     // Awaited on shutdown so a launch in flight is accounted for.
-    this.autoStartRun = this.autoStartSessions().catch((error: unknown) => {
-      // Previously this rejected out of the hook and aborted boot, so a transient database error
-      // during the session scan took the whole gateway down rather than the auto-start.
-      this.logger.error('Auto-start scan failed', error instanceof Error ? error.message : String(error), {
-        action: 'auto_start_scan_failed',
+    this.autoStartInFlight = true;
+    this.autoStartRun = this.autoStartSessions()
+      .catch((error: unknown) => {
+        // Previously this rejected out of the hook and aborted boot, so a transient database error
+        // during the session scan took the whole gateway down rather than the auto-start.
+        this.logger.error('Auto-start scan failed', error instanceof Error ? error.message : String(error), {
+          action: 'auto_start_scan_failed',
+        });
+      })
+      .finally(() => {
+        this.autoStartInFlight = false;
       });
-    });
+  }
+
+  /**
+   * Retry the same claimable/disconnected/linked/not-stopped scan the boot auto-start ran, for a
+   * session it missed entirely or that failed transiently. Boot auto-start runs exactly once
+   * (onApplicationBootstrap), so without this a session a container recreate interrupted mid-launch,
+   * or whose single attempt failed transiently (a slow database, a momentary WhatsApp hiccup), stays
+   * disconnected until an operator calls POST /start by hand — indefinitely, on a single-replica
+   * deployment that never has a peer to adopt it. Called by the takeover sweep on every tick (so at
+   * most takeoverSweepMs after the miss, not never); safe for multi-replica too, because it reuses
+   * `autoStartWhere()` (built from `ownership.claimableWhere()`), which already excludes a row a live
+   * peer holds. A call while one is already running is a no-op: the sequential Chromium-launch
+   * throttle in autoStartSessions() must not run twice at once, and a row mid-start would just refuse
+   * a second START.
+   */
+  async retryAutoStart(): Promise<void> {
+    if (this.stopping || this.autoStartInFlight) return;
+    if (!resolveFeatureFlags(this.configService).autoStartSessions) return;
+    this.autoStartInFlight = true;
+    try {
+      await this.autoStartSessions();
+    } catch (error) {
+      this.logger.warn('Auto-start retry failed', {
+        action: 'auto_start_retry_failed',
+        error: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      this.autoStartInFlight = false;
+    }
   }
 
   /**

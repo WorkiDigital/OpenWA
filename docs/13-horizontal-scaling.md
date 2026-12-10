@@ -67,10 +67,20 @@
 > `qr_ready` row is marked too while it has no phone, since the sweep never adopts a row without one;
 > a `qr_ready` row with a phone keeps its status, so the correction never makes it adoptable.
 > Nothing else revisits such a row, since the boot reset skips a foreign claim that is still live.
-> An adoption whose launch fails before its engine exists releases the claim and marks the row disconnected,
-> so the session is not offered to the sweep again: it waits for an explicit `POST /start` or the next boot's
-> auto-start. One whose engine fails to initialize is left failed, for an operator, like any failed start;
-> one whose initialization times out is left disconnected, so the next boot auto-starts it.
+> An adoption whose launch fails before its engine exists releases the claim and marks the row
+> disconnected. **This no longer waits for an explicit `POST /start` or the next boot**: every sweep
+> tick now also retries the same claimable/disconnected/linked/not-operator-stopped scan boot
+> auto-start itself runs (`SessionService.retryAutoStart`), so a row released by a failed adoption, or
+> one a container recreate interrupted mid-launch before boot auto-start's own one-shot pass got to it,
+> gets a retry at most one sweep interval later — on a single-replica deployment that never has a peer
+> to adopt it, this is the only thing that ever retries it again. The retry reuses
+> `claimableWhere()`, so it can never start a session a live peer still holds; it is gated by
+> `AUTO_START_SESSIONS` exactly like boot auto-start, and the sweep's first pass now also runs
+> immediately at `onApplicationBootstrap` rather than waiting out the first `SESSION_TAKEOVER_SWEEP_MS`
+> tick, so a single-replica restart recovers in roughly one engine-launch's worth of time instead of up
+> to a sweep interval plus the stranded-lease grace. One whose engine fails to initialize is left
+> failed, for an operator, like any failed start; one whose initialization times out is left
+> disconnected, so the next sweep (not just the next boot) auto-starts it.
 > A session an operator stopped (`POST /stop` or `/force-kill`), or whose `DELETE` failed part-way or
 > died with its node, is never adopted, even when its claim did lapse, until an explicit `POST /start`.
 > While versions are mixed during an upgrade, a node still on 0.25.0 does not read a `DELETE`'s record:
