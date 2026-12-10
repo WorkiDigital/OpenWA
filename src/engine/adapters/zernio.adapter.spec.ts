@@ -216,7 +216,10 @@ describe('ZernioAdapter', () => {
 
       expect(fetchMock).toHaveBeenLastCalledWith(
         expect.stringContaining('/v1/inbox/conversations/conv_cached/messages'),
-        expect.anything(),
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({ accountId: 'acc-1', message: 'resposta' }),
+        }),
       );
     });
 

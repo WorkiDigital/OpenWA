@@ -75,8 +75,9 @@ absent).
 
 **Implemented**, through Zernio's Inbox API:
 
-- `sendTextMessage` — business-initiated **Direct Send (UTILITY only)** when no conversation is open
-  yet, otherwise sent into the existing one.
+- `sendTextMessage` — business-initiated **Direct Send (UTILITY only)** when no conversation is resolved
+  yet; replies into an existing conversation use ordinary inbox messages without a Direct Send category
+  (subject to WhatsApp's 24-hour customer service window).
 - `sendImageMessage` / `sendVideoMessage` / `sendAudioMessage` / `sendDocumentMessage` — a public
   `http(s)://` URL is passed straight through; base64/Buffer data is uploaded via Zernio's
   `/v1/media/upload-direct` first. `ptt` (voice-note bubble) is **not** supported — Zernio's WhatsApp
@@ -214,7 +215,7 @@ account with more history than the caps allow needs more than one call; this is 
 
 ## 33.6 Known platform and implementation limits
 
-- **Direct Send is UTILITY-only.** Meta's Direct Send (used here so a brand-new number needs no
+- **Direct Send is UTILITY-only.** Meta's Direct Send (used here when no conversation id is resolved) needs no
   pre-approved template) refuses marketing content. A WhatsApp Business Account not yet eligible for
   Direct Send gets every send refused with Zernio's `DIRECT_SEND_NOT_ELIGIBLE`/`DIRECT_SEND_BLOCKED`,
   surfaced as a `403`. This is a platform/account state, not an OpenWA bug — see §33.7.
