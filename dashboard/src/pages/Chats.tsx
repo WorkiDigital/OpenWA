@@ -218,7 +218,6 @@ export function Chats() {
   // What the key's blocklist leaves of the page's own reads and writes. Marking a chat read is a chats:manage write, so a
   // key blocked from it is sent no read and keeps the counts the gateway holds, as a read-only key does.
   const deniedPermissions = useDeniedPermissions();
-  const canMarkRead = canWrite && !deniedPermissions.includes('chats:manage');
   const canReadContacts = !deniedPermissions.includes('contacts:read');
   // GET /search needs the operator role and search:read.
   const canSearch = canWrite && !deniedPermissions.includes('search:read');
@@ -227,6 +226,11 @@ export function Chats() {
   // Every listed session, ready or not: the switcher shows the others with their state.
   const [listedSessions, setListedSessions] = useState<Session[]>([]);
   const [selectedSessionId, setSelectedSessionId] = useState<string>('');
+  // Zernio does not support sendSeen. Do not enqueue read acknowledgements for its chats.
+  const canMarkRead =
+    canWrite &&
+    !deniedPermissions.includes('chats:manage') &&
+    listedSessions.find(session => session.id === selectedSessionId)?.engine !== 'zernio';
   // The list as last applied, for a status frame to look a session up in. readSessions sets it with the list, not
   // after the render: a status in the same turn as the list's answer must already find its session there.
   const listedSessionsRef = useRef(listedSessions);
