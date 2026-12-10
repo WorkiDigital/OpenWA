@@ -159,10 +159,21 @@ export async function createWebhookSettings(
     url: params.url,
     secret: params.secret,
     events: params.events,
-  })) as { data?: { id?: string } } & { id?: string };
-  const id = data.data?.id ?? data.id;
+  })) as { data?: { id?: string; _id?: string }; id?: string; _id?: string; webhook?: { id?: string; _id?: string } };
+  const id = data.data?.id ?? data.data?._id ?? data.webhook?.id ?? data.webhook?._id ?? data.id ?? data._id;
   if (!id) throw new EngineRefusedError('Zernio createWebhookSettings returned no webhook id');
   return { id };
+}
+
+/** List registered webhooks so an existing session can recover its signing secret after an older create failed to store it. */
+export async function listWebhookSettings(config: ZernioClientConfig): Promise<Array<{ id: string; url: string; secret: string; isActive: boolean }>> {
+  const data = (await zernioFetch(config, 'GET', '/v1/webhooks/settings')) as {
+    webhooks?: Array<{ _id?: string; id?: string; url?: string; secret?: string; isActive?: boolean }>;
+  };
+  return (data.webhooks ?? [])
+    .filter((item): item is typeof item & { url: string; secret: string } =>
+      typeof item.url === 'string' && typeof item.secret === 'string' && item.secret.length > 0)
+    .map(item => ({ id: item._id ?? item.id ?? '', url: item.url, secret: item.secret, isActive: item.isActive !== false }));
 }
 
 /**
