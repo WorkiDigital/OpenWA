@@ -465,6 +465,10 @@
     "subtitle": "अपने WhatsApp सत्रों और QR कोड कनेक्शन प्रबंधित करें",
     "feedDisconnected": "लाइव अपडेट डिसकनेक्ट हो गए",
     "newSession": "नया सत्र",
+    "engineOfficial": "Official",
+    "engineOfficialHint": "Sends through the official Meta WhatsApp Business Cloud API via Zernio, not WhatsApp Web.",
+    "zernioWebhookLabel": "Zernio inbound webhook URL",
+    "zernioWebhookHint": "Register this exact URL in Zernio (Settings > Webhooks) if it was not registered automatically, so messages sent to this number appear here.",
     "searchPlaceholder": "सत्र खोजें...",
     "filter": {
       "all": "सभी स्थिति",
@@ -489,7 +493,17 @@
       "successDesc": "सत्र \"{{name}}\" सफलतापूर्वक बनाया गया",
       "errorTitle": "बनाना विफल",
       "errorDefault": "सत्र बनाने में विफल",
-      "tooShort": "नाम कम से कम 3 वर्णों का होना चाहिए।"
+      "tooShort": "नाम कम से कम 3 वर्णों का होना चाहिए।",
+      "engine": {
+        "label": "Engine",
+        "default": "WhatsApp (unofficial)",
+        "zernio": "Zernio (official Meta Cloud API)",
+        "zernioHint": "Sends through the official WhatsApp Business Cloud API via Zernio, not WhatsApp Web, no QR pairing. See docs/33-zernio-official-engine.md for scope and limitations.",
+        "accountIdLabel": "Zernio account ID",
+        "accountIdPlaceholder": "e.g., 6b171a08c4f963365c7a1573",
+        "apiKeyLabel": "Zernio API key",
+        "apiKeyPlaceholder": "Your Zernio API key"
+      }
     },
     "delete": {
       "title": "हटाने की पुष्टि करें",

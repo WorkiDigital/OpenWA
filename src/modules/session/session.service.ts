@@ -38,8 +38,10 @@ import {
 } from 'typeorm';
 import { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialEntity';
 import { setTimeout } from 'node:timers/promises';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, randomBytes } from 'node:crypto';
 import { EngineTransportError } from '../../common/errors/engine-transport.error';
+import { createWebhookSettings } from '../../engine/adapters/zernio-api';
+import { buildZernioWebhookUrl } from '../../engine/adapters/zernio-webhook-url';
 import { ACTIVE_STATUSES, Session, SessionStatus } from './entities/session.entity';
 import { STOP_MOVES, type SessionRowWrite } from './session-row-park';
 import {
@@ -583,6 +585,19 @@ export class SessionService implements OnModuleDestroy, OnModuleInit, OnApplicat
       throw new ConflictException(`Session with name '${dto.name}' already exists`);
     }
 
+    // A Zernio session carries its engine choice in `config` (see docs/33-zernio-official-engine.md)
+    // rather than through QR pairing, so it needs the account id and API key up front — caught here
+    // rather than surfacing as an opaque failure once the session is started.
+    const configRecord = dto.config as { engine?: unknown; zernioAccountId?: unknown; zernioApiKey?: unknown } | undefined;
+    if (configRecord?.engine === 'zernio') {
+      if (typeof configRecord.zernioAccountId !== 'string' || !configRecord.zernioAccountId) {
+        throw new BadRequestException("config.zernioAccountId is required when config.engine is 'zernio'");
+      }
+      if (typeof configRecord.zernioApiKey !== 'string' || !configRecord.zernioApiKey) {
+        throw new BadRequestException("config.zernioApiKey is required when config.engine is 'zernio'");
+      }
+    }
+
     const session = this.sessionRepository.create({
       name: dto.name,
       config: dto.config || {},
@@ -617,6 +632,16 @@ export class SessionService implements OnModuleDestroy, OnModuleInit, OnApplicat
       action: 'create',
     });
 
+    // A Zernio session has no live engine instance yet to push inbound messages through a socket —
+    // Zernio delivers them over HTTP instead, to a URL registered on Zernio's side. Best-effort,
+    // never fatal to session creation: a failure here (BASE_URL unset, Zernio API down, account
+    // over its webhook cap) leaves config.zernioWebhookSecret/zernioWebhookId unset, and the
+    // dashboard then shows the URL for the operator to register manually (see
+    // docs/33-zernio-official-engine.md).
+    if (configRecord?.engine === 'zernio') {
+      await this.registerZernioWebhook(saved, configRecord.zernioApiKey as string);
+    }
+
     // Execute hook after session created (outside transaction since hooks do external I/O). Plugins get
     // the session as the REST API returns it, not the entity: the entity carries proxyUrl (credentials
     // allowed) and the config blob, which no response ever exposes.
@@ -626,6 +651,46 @@ export class SessionService implements OnModuleDestroy, OnModuleInit, OnApplicat
     });
 
     return saved;
+  }
+
+  /**
+   * Best-effort registration of this session's inbound webhook with Zernio (`POST
+   * /v1/webhooks/settings`), generating the HMAC secret Zernio signs every delivery with. Never
+   * throws: a failure (BASE_URL unset or local, Zernio API down, account over its webhook cap) is
+   * logged and leaves `config.zernioWebhookSecret` unset, so the dashboard shows the URL for the
+   * operator to register by hand instead (docs/33-zernio-official-engine.md).
+   */
+  private async registerZernioWebhook(saved: Session, apiKey: string): Promise<void> {
+    const baseUrl = process.env.BASE_URL;
+    const url = buildZernioWebhookUrl(baseUrl, saved.id);
+    // Zernio's servers cannot reach a loopback address, so registering one would only fail there —
+    // skip straight to the manual-registration path the dashboard already shows for an unset BASE_URL.
+    if (!baseUrl || /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])([:/]|$)/i.test(baseUrl)) {
+      this.logger.warn('Zernio webhook not auto-registered: BASE_URL is unset or local; register this URL in Zernio manually', {
+        sessionId: saved.id,
+        action: 'zernio_webhook_manual',
+        url,
+      });
+      return;
+    }
+    const secret = randomBytes(32).toString('hex');
+    try {
+      const registration = await createWebhookSettings(
+        { apiKey },
+        { name: `openwa-${saved.name}`.slice(0, 50), url, secret, events: ['message.received'] },
+      );
+      const nextConfig = { ...saved.config, zernioWebhookSecret: secret, zernioWebhookId: registration.id };
+      await this.sessionRepository.update(saved.id, { config: nextConfig as QueryDeepPartialEntity<Record<string, unknown>> });
+      saved.config = nextConfig;
+      this.logger.log('Zernio webhook registered', { sessionId: saved.id, action: 'zernio_webhook_registered', url });
+    } catch (error) {
+      this.logger.warn('Could not auto-register the Zernio webhook; register this URL in Zernio manually', {
+        sessionId: saved.id,
+        action: 'zernio_webhook_register_failed',
+        url,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 
   async findAll(allowedSessions?: string[] | null, opts: SessionListOptions = {}): Promise<Session[]> {

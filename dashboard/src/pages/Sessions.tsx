@@ -291,6 +291,12 @@ export function Sessions() {
     setUseProxy,
     proxyUrl: createProxyUrl,
     setProxyUrl: setCreateProxyUrl,
+    engineChoice,
+    setEngineChoice,
+    zernioAccountId,
+    setZernioAccountId,
+    zernioApiKey,
+    setZernioApiKey,
     creating,
     handleCreate,
   } = useSessionCreateForm({
@@ -751,9 +757,11 @@ export function Sessions() {
   // One term: isValidProxyUrl rejects '' too, so the emptiness check was redundant, and its
   // `string && boolean` shape widened this to `boolean | ""`, which the disabled prop rejects.
   const createProxyInvalid = useProxy && !isValidProxyUrl(createProxyUrl.trim());
+  const createZernioInvalid = engineChoice === 'zernio' && (!zernioAccountId.trim() || !zernioApiKey.trim());
   // Shared by the Create button and the name field's Enter key, which would otherwise post a name
   // the button refuses, or post the same name twice while the first create is in flight.
-  const createDisabled = creating || !canCreateSession(newSessionName, existingSessionNames) || createProxyInvalid;
+  const createDisabled =
+    creating || !canCreateSession(newSessionName, existingSessionNames) || createProxyInvalid || createZernioInvalid;
 
   if (loading) {
     return (
@@ -874,6 +882,41 @@ export function Sessions() {
             <p className="input-error">{t('sessions.create.tooLong', { length: newSessionName.length })}</p>
           )}
           {nameIssues.includes('duplicate') && <p className="input-error">{t('sessions.create.duplicate')}</p>}
+
+          <div className="proxy-form-section">
+            <label className="detail-label" htmlFor="create-engine-choice">
+              {t('sessions.create.engine.label')}
+            </label>
+            <select
+              id="create-engine-choice"
+              value={engineChoice}
+              onChange={e => setEngineChoice(e.target.value === 'zernio' ? 'zernio' : 'default')}
+            >
+              <option value="default">{t('sessions.create.engine.default')}</option>
+              <option value="zernio">{t('sessions.create.engine.zernio')}</option>
+            </select>
+            {engineChoice === 'zernio' && (
+              <>
+                <p className="input-hint">{t('sessions.create.engine.zernioHint')}</p>
+                <label htmlFor="create-zernio-account-id">{t('sessions.create.engine.accountIdLabel')}</label>
+                <input
+                  id="create-zernio-account-id"
+                  type="text"
+                  placeholder={t('sessions.create.engine.accountIdPlaceholder')}
+                  value={zernioAccountId}
+                  onChange={e => setZernioAccountId(e.target.value)}
+                />
+                <label htmlFor="create-zernio-api-key">{t('sessions.create.engine.apiKeyLabel')}</label>
+                <input
+                  id="create-zernio-api-key"
+                  type="password"
+                  placeholder={t('sessions.create.engine.apiKeyPlaceholder')}
+                  value={zernioApiKey}
+                  onChange={e => setZernioApiKey(e.target.value)}
+                />
+              </>
+            )}
+          </div>
           {/* The API refuses proxyUrl from a key below ADMIN, so the section is not offered. */}
           {canEditProxy && (
             <div className="proxy-form-section">
@@ -1379,8 +1422,21 @@ export function Sessions() {
             <div key={session.id} className="session-card">
               <div className="card-header">
                 <h3 title={session.name}>{session.name}</h3>
+                {session.engine === 'zernio' && (
+                  <span className="engine-badge engine-badge-official" title={t('sessions.engineOfficialHint')}>
+                    {t('sessions.engineOfficial')}
+                  </span>
+                )}
                 <span className={`status-pill ${session.status}`}>{formatSessionStatus(t, session.status)}</span>
               </div>
+
+              {session.engine === 'zernio' && session.zernioWebhookUrl && (
+                <div className="zernio-webhook-hint">
+                  <p>{t('sessions.zernioWebhookLabel')}</p>
+                  <code title={session.zernioWebhookUrl}>{session.zernioWebhookUrl}</code>
+                  <p className="input-hint">{t('sessions.zernioWebhookHint')}</p>
+                </div>
+              )}
 
               {awaitsPairing(session) ? (
                 <>

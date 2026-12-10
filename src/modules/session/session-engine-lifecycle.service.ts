@@ -880,11 +880,19 @@ export class SessionEngineLifecycle {
     // The engine is keyed by the session UUID, not its name: names are unique case-sensitively, so
     // two rows differing only in case shared one auth directory on a case-insensitive filesystem
     // (#1597). SessionAuthDirMigration renames the legacy name-keyed directories at boot.
+    // A Zernio session carries its engine choice and Zernio credentials in its own `config` JSON
+    // column (no schema migration: `config` already exists for exactly this kind of per-session,
+    // engine-specific data). Every other session has no `config.engine` and falls back to the
+    // deployment-wide ENGINE_TYPE inside EngineFactory, unchanged from before this field existed.
+    const sessionConfig = session.config as { engine?: string; zernioAccountId?: string; zernioApiKey?: string } | undefined;
     const engine = this.engineFactory.create({
       sessionId: id,
       dbSessionId: id,
       proxyUrl: session.proxyUrl || undefined,
       proxyType: session.proxyType || undefined,
+      engineType: sessionConfig?.engine,
+      zernioAccountId: sessionConfig?.zernioAccountId,
+      zernioApiKey: sessionConfig?.zernioApiKey,
     });
     // The proxy is registered with the engine, not re-read from the row later: it is the egress this
     // engine will use until it is replaced, and a fetch made on the session's behalf must match it.

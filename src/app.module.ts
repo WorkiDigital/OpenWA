@@ -17,6 +17,7 @@ import { SessionModule } from './modules/session/session.module';
 import { MessageModule } from './modules/message/message.module';
 import { TemplateModule } from './modules/template/template.module';
 import { WebhookModule } from './modules/webhook/webhook.module';
+import { ZernioWebhookModule } from './modules/zernio-webhook/zernio-webhook.module';
 import { HealthModule } from './modules/health/health.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { AuditModule } from './modules/audit/audit.module';
@@ -294,6 +295,7 @@ if (dashboardServingEnabled && dashboardBuildPresent) {
     MessageModule,
     TemplateModule,
     WebhookModule,
+    ZernioWebhookModule,
     HealthModule,
     SettingsModule,
     InfraModule,

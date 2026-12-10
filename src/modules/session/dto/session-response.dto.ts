@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import type { Session } from '../entities/session.entity';
 import { SessionStatus } from '../entities/session.entity';
+import { buildZernioWebhookUrl } from '../../../engine/adapters/zernio-webhook-url';
 
 export class AccountRestrictionDto {
   @ApiProperty({
@@ -91,6 +92,31 @@ export class SessionResponseDto {
   })
   restriction?: AccountRestrictionDto | null;
 
+  @ApiPropertyOptional({
+    type: String,
+    description:
+      "This session's engine: 'whatsapp-web.js' or 'baileys' for an ordinary (unofficial) session, or 'zernio' " +
+      'for one that sends through the official Meta WhatsApp Cloud API via Zernio (see docs/33-zernio-official-engine.md). ' +
+      "Absent for every session created before this field existed, which all run the deployment's ENGINE_TYPE. " +
+      "Read from the session's own `config.engine`; no other part of `config` (in particular, a Zernio session's " +
+      'API key) is ever exposed by this or any other response.',
+    example: 'zernio',
+    nullable: true,
+  })
+  engine?: string | null;
+
+  @ApiPropertyOptional({
+    type: String,
+    description:
+      "Present only when `engine` is 'zernio': the URL registered (or to be registered by hand — see " +
+      'docs/33-zernio-official-engine.md) as this session\'s Zernio inbound webhook. Absolute when ' +
+      'BASE_URL is set, otherwise a relative path the operator prepends with their own host. Never the ' +
+      "secret Zernio signs deliveries with — that stays in config.zernioWebhookSecret, never returned.",
+    example: 'https://api.example.com/api/zernio-webhook/3fa85f64-5717-4562-b3fc-2c963f66afa6',
+    nullable: true,
+  })
+  zernioWebhookUrl?: string | null;
+
   @ApiProperty({
     description:
       'Whether the gateway currently holds a live engine for this session: an engine in the answering ' +
@@ -141,6 +167,11 @@ export class SessionResponseDto {
           }
         : null,
       engineLoaded,
+      engine: typeof (session.config as { engine?: unknown } | undefined)?.engine === 'string' ? (session.config as { engine: string }).engine : null,
+      zernioWebhookUrl:
+        (session.config as { engine?: unknown } | undefined)?.engine === 'zernio'
+          ? buildZernioWebhookUrl(process.env.BASE_URL, session.id)
+          : null,
     };
   }
 }

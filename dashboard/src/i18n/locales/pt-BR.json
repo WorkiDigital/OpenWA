@@ -470,6 +470,10 @@
     "subtitle": "Gerencie suas sessões do WhatsApp e conexões por código QR",
     "feedDisconnected": "Atualizações em tempo real desconectadas",
     "newSession": "Nova sessão",
+    "engineOfficial": "Oficial",
+    "engineOfficialHint": "Envia pela API oficial do WhatsApp Business Cloud (Meta) via Zernio, não pelo WhatsApp Web.",
+    "zernioWebhookLabel": "URL do webhook de entrada da Zernio",
+    "zernioWebhookHint": "Cadastre essa URL exata na Zernio (Configurações > Webhooks) se ela não foi registrada automaticamente, para que mensagens recebidas nesse número apareçam aqui.",
     "searchPlaceholder": "Pesquisar sessões...",
     "filter": {
       "all": "Todos os status",
@@ -494,7 +498,17 @@
       "successDesc": "Sessão \"{{name}}\" criada com sucesso",
       "errorTitle": "Erro ao criar",
       "errorDefault": "Não foi possível criar a sessão",
-      "tooShort": "O nome deve ter pelo menos 3 caracteres."
+      "tooShort": "O nome deve ter pelo menos 3 caracteres.",
+      "engine": {
+        "label": "Motor",
+        "default": "WhatsApp (não oficial)",
+        "zernio": "Zernio (API oficial Meta Cloud)",
+        "zernioHint": "Envia pela API oficial do WhatsApp Business Cloud via Zernio, não pelo WhatsApp Web — sem pareamento por QR. Veja docs/33-zernio-official-engine.md.",
+        "accountIdLabel": "ID da conta na Zernio",
+        "accountIdPlaceholder": "ex.: 6b171a08c4f963365c7a1573",
+        "apiKeyLabel": "Chave de API da Zernio",
+        "apiKeyPlaceholder": "Sua chave de API da Zernio"
+      }
     },
     "delete": {
       "title": "Confirmar exclusão",

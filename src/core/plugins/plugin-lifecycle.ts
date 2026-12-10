@@ -129,10 +129,13 @@ export class PluginLifecycle {
       return; // Already enabled
     }
 
-    // Engines are mutually exclusive and pinned to the deployment's engine.type config (the factory
-    // reads that, not plugin status). Enabling a second engine at runtime would show two "active"
-    // engines and desync the factory, so reject anything but the configured active engine.
-    if (plugin.manifest.type === PluginType.ENGINE) {
+    // whatsapp-web.js and baileys are mutually exclusive and pinned to the deployment's engine.type
+    // config (the factory reads that, not plugin status): enabling a second one at runtime would show
+    // two "active" unofficial engines and desync the factory, so reject anything but the configured
+    // active engine. Zernio is exempt: it is chosen per session (EngineCreateOptions.engineType), not
+    // by engine.type, so EngineFactory enables it unconditionally alongside whichever of the other two
+    // is configured — see engine.factory.ts.
+    if (plugin.manifest.type === PluginType.ENGINE && pluginId !== 'zernio') {
       const activeEngine = this.configService.get<string>('engine.type') ?? 'whatsapp-web.js';
       if (pluginId !== activeEngine) {
         throw new Error(

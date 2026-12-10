@@ -132,6 +132,7 @@ For any deployment where ethical, legal, or regulatory compliance matters (healt
 | Web Dashboard | ✅     | Visual management interface                                                  |
 | API Key Auth  | ✅     | Secure API authentication                                                    |
 | Swagger Docs  | ✅     | Interactive API documentation                                                |
+| Zernio Engine (official) | ✅ | Per-session opt-in to send through the official Meta WhatsApp Cloud API via [Zernio](https://zernio.com), text/media only — see [docs/33](./docs/33-zernio-official-engine.md) |
 
 ### Messaging
 

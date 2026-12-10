@@ -6,6 +6,7 @@ import { IWhatsAppEngine } from './interfaces/whatsapp-engine.interface';
 import { PluginLoaderService, PluginType, IEnginePlugin, PluginManifest } from '../core/plugins';
 import { WhatsAppWebJsPlugin } from './builtin/whatsapp-web-js';
 import { BaileysPlugin } from './builtin/baileys';
+import { ZernioPlugin } from './builtin/zernio';
 import { createLogger } from '../common/services/logger.service';
 import { BaileysMessageStoreService } from './adapters/baileys-message-store.service';
 import { LidMappingStoreService } from './identity/lid-mapping-store.service';
@@ -27,6 +28,18 @@ export interface EngineCreateOptions {
   dbSessionId: string;
   proxyUrl?: string;
   proxyType?: 'http' | 'https' | 'socks4' | 'socks5';
+  /**
+   * Which engine plugin this session runs, read from the session's own row (`Session.config.engine`)
+   * rather than from the deployment-wide `ENGINE_TYPE`. Falls back to `ENGINE_TYPE` when the session
+   * carries none, so every session created before this field existed keeps running the engine it
+   * always did. `whatsapp-web.js` and `baileys` stay a single deployment-wide choice in practice (no
+   * session has ever set this to switch between them), but `zernio` sessions always set it — it is
+   * the only way a session opts into an engine other than the deployment default.
+   */
+  engineType?: string;
+  /** Zernio engine only: the Zernio account id and API key this session sends through. */
+  zernioAccountId?: string;
+  zernioApiKey?: string;
 }
 
 @Injectable()
@@ -94,19 +107,32 @@ export class EngineFactory implements OnModuleInit {
       engineConfig,
     );
 
-    // Auto-enable the configured engine
-    try {
-      await this.pluginLoader.enablePlugin(this.engineType);
-      this.logger.log(`Engine plugin enabled: ${this.engineType}`, {
-        action: 'engine_enabled',
-        engineType: this.engineType,
-      });
-    } catch (error) {
-      this.logger.error(
-        `Failed to enable engine plugin: ${this.engineType}`,
-        error instanceof Error ? error.message : String(error),
-        { action: 'engine_enable_failed' },
-      );
+    // Register Zernio as a third built-in engine plugin. It carries no auth-dir base (no QR/browser
+    // profile) and no shared store deps, unlike the other two — the per-call config (accountId,
+    // apiKey) is enough.
+    const zernioManifest: PluginManifest = {
+      id: 'zernio',
+      name: 'Zernio Engine',
+      version: '1.0.0',
+      type: PluginType.ENGINE,
+      description: "Official WhatsApp Cloud API via Zernio's API",
+      main: 'index.ts',
+      provides: ['whatsapp-engine'],
+    };
+    this.pluginLoader.registerBuiltInPlugin(zernioManifest, new ZernioPlugin(), engineConfig);
+
+    // Auto-enable the configured deployment-wide engine, AND zernio unconditionally: unlike
+    // whatsapp-web.js/baileys, zernio is chosen per-session (see EngineCreateOptions.engineType), so
+    // it has to be available whichever engine the deployment defaults to.
+    for (const id of [...new Set([this.engineType, 'zernio'])]) {
+      try {
+        await this.pluginLoader.enablePlugin(id);
+        this.logger.log(`Engine plugin enabled: ${id}`, { action: 'engine_enabled', engineType: id });
+      } catch (error) {
+        this.logger.error(`Failed to enable engine plugin: ${id}`, error instanceof Error ? error.message : String(error), {
+          action: 'engine_enable_failed',
+        });
+      }
     }
   }
 
@@ -123,11 +149,18 @@ export class EngineFactory implements OnModuleInit {
     // session runs: a whatsapp-web.js profile and a baileys creds.json each hold everything needed
     // to take over the linked account, so read access to the data volume must not be enough.
     // Mirrors purgeSessionData, which removes BOTH shapes for the same engine-switch-residue reason.
-    ensurePrivateDir(this.wwjsAuthDir(options.sessionId));
-    ensurePrivateDir(this.baileysAuthDir(options.sessionId));
+    // Zernio has no on-disk auth dir (no QR/browser profile) and skips both.
+    if (options.engineType !== 'zernio') {
+      ensurePrivateDir(this.wwjsAuthDir(options.sessionId));
+      ensurePrivateDir(this.baileysAuthDir(options.sessionId));
+    }
+
+    // The session's own engine (set only by a Zernio session today) wins; every other session falls
+    // back to the deployment-wide ENGINE_TYPE, as before this field existed.
+    const engineType = options.engineType ?? this.engineType;
 
     // Try to get engine from plugin system
-    const enginePlugin = this.pluginLoader.getPlugin(this.engineType);
+    const enginePlugin = this.pluginLoader.getPlugin(engineType);
 
     if (enginePlugin?.instance && this.isEnginePlugin(enginePlugin.instance)) {
       // Engine-neutral per-call config, plus the two auth-dir bases. Engine-specific config (e.g.
@@ -143,12 +176,14 @@ export class EngineFactory implements OnModuleInit {
         proxyType: options.proxyType,
         sessionDataPath: this.sessionDataPath(),
         authDir: this.baileysAuthBase(),
+        zernioAccountId: options.zernioAccountId,
+        zernioApiKey: options.zernioApiKey,
       }) as IWhatsAppEngine;
     }
 
     // Both built-ins are registered with an instance in onModuleInit and ENGINE_TYPE is whitelisted at
     // boot, so this is reached only by a broken host. Never build some other engine in its place.
-    throw new Error(`Engine '${this.engineType}' is not registered; cannot start the session.`);
+    throw new Error(`Engine '${engineType}' is not registered; cannot start the session.`);
   }
 
   /**

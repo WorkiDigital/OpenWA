@@ -465,6 +465,10 @@
     "subtitle": "మీ వాట్సాప్ సెషన్లు మరియు QR కోడ్ కనెక్షన్లను నిర్వహించండి",
     "feedDisconnected": "ప్రత్యక్ష నవీకరణలు డిస్‌కనెక్ట్ అయ్యాయి",
     "newSession": "కొత్త సెషన్",
+    "engineOfficial": "Official",
+    "engineOfficialHint": "Sends through the official Meta WhatsApp Business Cloud API via Zernio, not WhatsApp Web.",
+    "zernioWebhookLabel": "Zernio inbound webhook URL",
+    "zernioWebhookHint": "Register this exact URL in Zernio (Settings > Webhooks) if it was not registered automatically, so messages sent to this number appear here.",
     "searchPlaceholder": "సెషన్ల కోసం వెతకండి...",
     "filter": {
       "all": "అన్ని స్థితులు",
@@ -489,7 +493,17 @@
       "successDesc": "సెషన్ \"{{name}}\" విజయవంతంగా సృష్టించబడింది",
       "errorTitle": "సృష్టి విఫలమైంది",
       "errorDefault": "సెషన్‌ను సృష్టించడం విఫలమైంది",
-      "tooShort": "పేరు కనీసం 3 అక్షరాలు ఉండాలి."
+      "tooShort": "పేరు కనీసం 3 అక్షరాలు ఉండాలి.",
+      "engine": {
+        "label": "Engine",
+        "default": "WhatsApp (unofficial)",
+        "zernio": "Zernio (official Meta Cloud API)",
+        "zernioHint": "Sends through the official WhatsApp Business Cloud API via Zernio, not WhatsApp Web, no QR pairing. See docs/33-zernio-official-engine.md for scope and limitations.",
+        "accountIdLabel": "Zernio account ID",
+        "accountIdPlaceholder": "e.g., 6b171a08c4f963365c7a1573",
+        "apiKeyLabel": "Zernio API key",
+        "apiKeyPlaceholder": "Your Zernio API key"
+      }
     },
     "delete": {
       "title": "తొలగింపును ధృవీకరించండి",

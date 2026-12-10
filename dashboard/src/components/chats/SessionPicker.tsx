@@ -213,7 +213,14 @@ function SessionPicker({ sessions, selectedSessionId, onSelectSession, canAddSes
       >
         {selected && <SessionAvatar session={selected} size="md" />}
         <span className="session-text">
-          <span className="session-name">{selected?.name}</span>
+          <span className="session-name">
+            {selected?.name}
+            {selected?.engine === 'zernio' && (
+              <span className="engine-badge-official" title={t('sessions.engineOfficialHint')}>
+                {t('sessions.engineOfficial')}
+              </span>
+            )}
+          </span>
           <span className="session-phone">
             <PhoneLine phone={selected?.phone} />
           </span>
@@ -260,7 +267,14 @@ function SessionPicker({ sessions, selectedSessionId, onSelectSession, canAddSes
                   >
                     <SessionAvatar session={session} size="sm" />
                     <span className="session-text">
-                      <span className="session-name">{session.name}</span>
+                      <span className="session-name">
+                        {session.name}
+                        {session.engine === 'zernio' && (
+                          <span className="engine-badge-official" title={t('sessions.engineOfficialHint')}>
+                            {t('sessions.engineOfficial')}
+                          </span>
+                        )}
+                      </span>
                       <span className={`session-phone${session.pushName ? ' with-push-name' : ''}`}>
                         {session.pushName && (
                           <>
