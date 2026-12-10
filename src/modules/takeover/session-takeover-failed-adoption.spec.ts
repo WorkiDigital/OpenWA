@@ -161,7 +161,7 @@ describe('a start that fails before an engine exists on a session a vanished nod
     return { status: row.status, nodeId: row.nodeId };
   }
 
-  it('does not leave a ready status that nothing runs after a takeover adoption fails', async () => {
+  it('does not leave a ready status that nothing runs after a takeover adoption fails, and a later sweep retries it', async () => {
     const id = await orphan();
 
     // node-b's sweep adopts it, and the launch fails before any engine or status write.
@@ -169,13 +169,16 @@ describe('a start that fails before an engine exists on a session a vanished nod
     await b.takeover.sweep();
     expect(b.factory.create).toHaveBeenCalledTimes(1);
 
-    // Every later sweep, on any node, long after node-a's lease ran out.
+    // Released to nodeId: null, status: DISCONNECTED first — neither the lapsed-claim correction nor
+    // the adoption loop (both keyed off a FOREIGN, live-or-lapsed nodeId) ever revisits a row nobody
+    // holds. Without sweep()'s own retryAutoStart call this row would stay stranded forever: the next
+    // sweep's retryAutoStart() runs the SAME claimable/disconnected/linked/not-stopped query boot
+    // auto-start itself uses, so a node with no launch failure of its own (node-c here) picks it
+    // straight back up instead of leaving it for an operator to notice and start by hand.
     const c = node('node-c', db, false);
     await c.takeover.sweep();
-    await b.takeover.sweep();
 
-    // A row no node holds is revisited by neither the lapsed-claim correction nor the adoption sweep.
-    expect(await rowOf(id)).toEqual({ status: SessionStatus.DISCONNECTED, nodeId: null });
+    expect(await rowOf(id)).toEqual({ status: SessionStatus.INITIALIZING, nodeId: 'node-c' });
     expect(b.events.emitSessionStatus).toHaveBeenCalledWith(id, SessionStatus.DISCONNECTED);
   });
 

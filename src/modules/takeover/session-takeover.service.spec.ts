@@ -33,10 +33,12 @@ describe('SessionTakeoverService', () => {
     start: jest.Mock;
     markLapsedDisconnected: jest.Mock;
     noteSessionsLeftDown: jest.Mock;
+    retryAutoStart: jest.Mock;
   } => {
     const start = opts.startImpl ?? jest.fn().mockResolvedValue({});
     const markLapsedDisconnected = jest.fn().mockResolvedValue([]);
     const noteSessionsLeftDown = jest.fn().mockResolvedValue(undefined);
+    const retryAutoStart = jest.fn().mockResolvedValue(undefined);
     const config = {
       get: (key: string, def?: unknown) =>
         ({
@@ -47,14 +49,14 @@ describe('SessionTakeoverService', () => {
     } as unknown as ConfigService;
     const hasStartCapacity = jest.fn((max: number) => (opts.slotHolders ?? 0) < max);
     const svc = new SessionTakeoverService(
-      { start, markLapsedDisconnected, noteSessionsLeftDown, hasStartCapacity } as unknown as SessionService,
+      { start, markLapsedDisconnected, noteSessionsLeftDown, hasStartCapacity, retryAutoStart } as unknown as SessionService,
       {
         lapsedHeldByOthers: jest.fn().mockResolvedValue(rows),
         leaseTtlMs: 60_000,
       } as unknown as SessionOwnershipService,
       config,
     );
-    return { svc, start, markLapsedDisconnected, noteSessionsLeftDown };
+    return { svc, start, markLapsedDisconnected, noteSessionsLeftDown, retryAutoStart };
   };
 
   afterEach(() => {
@@ -224,13 +226,15 @@ describe('SessionTakeoverService', () => {
     jest.useFakeTimers();
     const { svc, start, markLapsedDisconnected } = build([lapsed({ name: 'a' })], { autoStart: false });
 
-    svc.onApplicationBootstrap();
+    svc.onApplicationBootstrap(); // also fires an immediate sweep, not gated by the timer at all
     expect(jest.getTimerCount()).toBe(1);
 
     jest.useRealTimers();
     await svc.sweep();
 
-    expect(markLapsedDisconnected).toHaveBeenCalledTimes(1);
+    // Once from onApplicationBootstrap's own immediate call, once from the explicit call above —
+    // idempotent either way, so two passes do what one does, just sooner.
+    expect(markLapsedDisconnected).toHaveBeenCalledTimes(2);
     expect(start).not.toHaveBeenCalled();
   });
 
@@ -348,14 +352,18 @@ describe('SessionTakeoverService', () => {
         ({ features: { autoStartSessions: true }, 'session.takeoverSweepMs': 1000 })[key as 'features'] ?? def,
     } as unknown as ConfigService;
     const svc = new SessionTakeoverService(
-      { start, markLapsedDisconnected: jest.fn().mockResolvedValue([]) } as unknown as SessionService,
+      {
+        start,
+        markLapsedDisconnected: jest.fn().mockResolvedValue([]),
+        retryAutoStart: jest.fn().mockResolvedValue(undefined),
+      } as unknown as SessionService,
       { lapsedHeldByOthers: ownershipCalls, leaseTtlMs: 60_000 } as unknown as SessionOwnershipService,
       config,
     );
 
-    svc.onApplicationBootstrap();
-    await jest.advanceTimersByTimeAsync(1000); // tick 1: sweep starts, hangs in start()
-    await jest.advanceTimersByTimeAsync(2000); // ticks 2-3 fire while it is in flight
+    svc.onApplicationBootstrap(); // runs the first sweep immediately: it starts (and hangs) right here
+    await jest.advanceTimersByTimeAsync(1000); // tick 1 fires while it is still in flight, and is skipped
+    await jest.advanceTimersByTimeAsync(2000); // ticks 2-3 fire while it is in flight too
 
     expect(ownershipCalls).toHaveBeenCalledTimes(1);
 

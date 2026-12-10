@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Sessions: a message a Zernio-engine session sent can now advance past `sent` — `message.delivered`/`message.read`/`message.played`/`message.failed` webhook events are mapped to the gateway's neutral delivery status and fed through `onMessageAck`, the same tick-advancing path Baileys/whatsapp-web.js use (forward-only, never downgrades an already-read tick). Presence and marking an inbound message as read from this side are still `501`. See docs/33-zernio-official-engine.md §33.5.1.
 - Sessions: a Zernio-engine session can now import its pre-existing WhatsApp history — conversations and messages that happened before the inbound webhook existed, or while it was broken — via `POST /sessions/:sessionId/zernio/sync-history` (`SESSIONS_LIFECYCLE`/`OPERATOR`, manual only — never runs on session create/start) and a "Sync history" button on the session's card. Walks Zernio's `/v1/inbox/conversations` and `.../messages` and feeds every message through the same path a live webhook delivery uses; bounded to 200 conversations / 2000 messages per call, reporting `truncated: true` when either cap is hit. See docs/33-zernio-official-engine.md §33.5.2.
 
+### Changed
+
+- Sessions: a single-replica restart (or redeploy) recovers its own previously-connected sessions much faster, and a session a failed takeover adoption released no longer waits forever for a human to notice it. The takeover sweep's first pass now runs immediately at boot instead of waiting out the first `SESSION_TAKEOVER_SWEEP_MS` tick, and every sweep (not just the one-shot boot auto-start) now also retries `SessionService`'s own claimable/disconnected/linked/not-operator-stopped scan — safe for multi-replica, since it reuses the exact `claimableWhere()` query that already refuses a row a live peer holds. See docs/13-horizontal-scaling.md.
+
 ## [0.34.0] - 2026-12-01
 
 ### Upgrade notes (behavior changes)
