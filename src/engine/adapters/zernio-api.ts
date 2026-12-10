@@ -129,7 +129,6 @@ export async function sendInboxMessage(
 ): Promise<ZernioSendResult> {
   const data = (await zernioFetch(config, 'POST', `/v1/inbox/conversations/${encodeURIComponent(conversationId)}/messages`, {
     accountId,
-    category: body.message ? 'utility' : undefined,
     ...body,
   })) as { data?: { messageId?: string } } & { messageId?: string };
   const messageId = data.data?.messageId ?? data.messageId;
