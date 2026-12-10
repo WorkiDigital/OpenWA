@@ -8,10 +8,13 @@
 import { PluginContext, PluginType, IEnginePlugin } from '../../../core/plugins';
 import { IWhatsAppEngine } from '../../interfaces/whatsapp-engine.interface';
 import { ZernioAdapter } from '../../adapters/zernio.adapter';
+import { StoredChatPreviewSource } from '../../adapters/baileys-stored-chat-previews.service';
 
 export class ZernioPlugin implements IEnginePlugin {
   type = PluginType.ENGINE as const;
   private context?: PluginContext;
+
+  constructor(private readonly storedChatPreviews?: StoredChatPreviewSource) {}
 
   onLoad(context: PluginContext): Promise<void> {
     this.context = context;
@@ -38,7 +41,7 @@ export class ZernioPlugin implements IEnginePlugin {
         `Session '${sessionId}' is configured for the Zernio engine but has no zernioAccountId/zernioApiKey`,
       );
     }
-    return new ZernioAdapter({ sessionId, accountId, apiKey });
+    return new ZernioAdapter({ sessionId, accountId, apiKey }, this.storedChatPreviews);
   }
 
   getFeatures(): string[] {

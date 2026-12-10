@@ -81,13 +81,23 @@ absent).
   `http(s)://` URL is passed straight through; base64/Buffer data is uploaded via Zernio's
   `/v1/media/upload-direct` first. `ptt` (voice-note bubble) is **not** supported — Zernio's WhatsApp
   attachment API has no such distinction, so an audio send always goes out as a plain audio file.
+- `getChats` — the Cloud API has no "list my chats" call of its own, so this is served entirely from
+  the gateway's own `messages` table (the same `StoredChatPreviewService` Baileys uses to rebuild its
+  list after a restart, since WhatsApp resyncs it no chat history either): one row per chat, newest
+  message first, built from whatever this session has already sent or received via the webhook
+  (§33.5). A brand-new session, or one whose only traffic predates this slice, answers an empty list —
+  never an error — until the first message goes out or arrives. Never makes a live Zernio request.
+- `getNumberId` — the Cloud API has no "does this number have WhatsApp" pre-check the way WhatsApp Web
+  does; sending is the only way to find out. This normalizes the input to digits and answers the
+  neutral `<digits>@c.us` directly, accepting any well-formed number without asking Zernio anything —
+  a number that turns out not to have WhatsApp still fails at send time, through the existing send
+  error path, not here.
 
 **Everything else throws `EngineNotSupportedError` (HTTP 501)** — the exact contract Baileys and
 whatsapp-web.js already use for their own gaps (see `docs/29-engine-capability-matrix.md`): groups,
 channels, catalog, polls, status/stories, labels, reactions, read receipts, presence, and
-`GET /sessions/:id/chats`/history reads — a Zernio session's chat list and message history stay
-empty; **incoming text and media messages are the one exception, via the webhook in §33.5**, not
-through those history routes.
+`getContacts`/`checkNumberExists` (no contact list or live number lookup — `getChats`/`getNumberId`
+above are the two history/lookup methods this slice does implement, both without calling Zernio).
 
 ## 33.5 Receiving messages (inbound webhook)
 
