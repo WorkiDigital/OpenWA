@@ -10,7 +10,7 @@ function sign(rawBody: string, secret = SECRET): string {
 }
 
 describe('ZernioWebhookService', () => {
-  let sessions: { findOne: jest.Mock };
+  let sessions: { findOne: jest.Mock; recoverZernioWebhookSecret: jest.Mock };
   let engines: { get: jest.Mock };
   let service: ZernioWebhookService;
   let adapter: { handleInboundWebhookMessage: jest.Mock };
@@ -21,6 +21,7 @@ describe('ZernioWebhookService', () => {
         id: SESSION_ID,
         config: { engine: 'zernio', zernioWebhookSecret: SECRET },
       }),
+      recoverZernioWebhookSecret: jest.fn().mockResolvedValue(null),
     };
     adapter = { handleInboundWebhookMessage: jest.fn() };
     Object.setPrototypeOf(adapter, ZernioAdapter.prototype);
@@ -69,6 +70,16 @@ describe('ZernioWebhookService', () => {
 
     expect(outcome).toBe('webhook_not_configured');
     expect(adapter.handleInboundWebhookMessage).not.toHaveBeenCalled();
+  });
+
+  it('recovers the secret on a signed delivery for an already registered webhook', async () => {
+    sessions.findOne.mockResolvedValue({ id: SESSION_ID, config: { engine: 'zernio' } });
+    sessions.recoverZernioWebhookSecret.mockResolvedValue(SECRET);
+    const body = JSON.stringify({ message: { text: 'oi' } });
+
+    expect(await service.handle(SESSION_ID, Buffer.from(body), sign(body))).toBe('accepted');
+    expect(sessions.recoverZernioWebhookSecret).toHaveBeenCalledTimes(1);
+    expect(adapter.handleInboundWebhookMessage).toHaveBeenCalledWith({ message: { text: 'oi' } });
   });
 
   it('refuses a session that does not run the Zernio engine, without distinguishing it from "not found"', async () => {

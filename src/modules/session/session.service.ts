@@ -38,9 +38,10 @@ import {
 } from 'typeorm';
 import { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialEntity';
 import { setTimeout } from 'node:timers/promises';
-import { randomUUID, randomBytes } from 'node:crypto';
+import { randomUUID, randomBytes, createHmac } from 'node:crypto';
 import { EngineTransportError } from '../../common/errors/engine-transport.error';
-import { createWebhookSettings } from '../../engine/adapters/zernio-api';
+import { createWebhookSettings, listWebhookSettings } from '../../engine/adapters/zernio-api';
+import { constantTimeEqual } from '../../common/security/constantTimeEqual';
 import { buildZernioWebhookUrl } from '../../engine/adapters/zernio-webhook-url';
 import { ACTIVE_STATUSES, Session, SessionStatus } from './entities/session.entity';
 import { STOP_MOVES, type SessionRowWrite } from './session-row-park';
@@ -691,6 +692,36 @@ export class SessionService implements OnModuleDestroy, OnModuleInit, OnApplicat
         error: error instanceof Error ? error.message : String(error),
       });
     }
+  }
+
+  /** Recover the secret of a webhook registered by a build that did not recognize Zernio's `_id`. */
+  async recoverZernioWebhookSecret(session: Session, rawBody: Buffer, signature: string): Promise<string | null> {
+    const config = session.config as { engine?: unknown; zernioApiKey?: unknown; zernioWebhookId?: unknown };
+    if (config.engine !== 'zernio' || typeof config.zernioApiKey !== 'string') return null;
+    const url = buildZernioWebhookUrl(process.env.BASE_URL, session.id);
+    const registered = (await listWebhookSettings({ apiKey: config.zernioApiKey })).find(item =>
+      item.isActive && item.url === url && (!config.zernioWebhookId || item.id === config.zernioWebhookId) &&
+      constantTimeEqual(createHmac('sha256', item.secret).update(rawBody).digest('hex'), signature.toLowerCase()),
+    );
+    if (!registered) return null;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const row = await this.sessionRepository.createQueryBuilder('session').select('session.config', 'config')
+        .where('session.id = :id', { id: session.id }).getRawOne<{ config: string | null }>();
+      if (!row) return null;
+      const current = JSON.parse(row.config || '{}') as Record<string, unknown>;
+      if (current.engine !== 'zernio' || current.zernioApiKey !== config.zernioApiKey) return null;
+      if (typeof current.zernioWebhookSecret === 'string' && current.zernioWebhookSecret) return current.zernioWebhookSecret;
+      const next = { ...current, zernioWebhookSecret: registered.secret, zernioWebhookId: registered.id };
+      const { affected } = await this.sessionRepository.update(
+        { id: session.id, config: Raw(column => `${column} = :stored`, { stored: row.config }) },
+        { config: next as QueryDeepPartialEntity<Record<string, unknown>> },
+      );
+      if (affected) {
+        this.logger.log('Recovered Zernio webhook secret', { sessionId: session.id, action: 'zernio_webhook_recovered' });
+        return registered.secret;
+      }
+    }
+    return null;
   }
 
   async findAll(allowedSessions?: string[] | null, opts: SessionListOptions = {}): Promise<Session[]> {

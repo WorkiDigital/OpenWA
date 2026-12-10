@@ -26,6 +26,7 @@ export type ZernioWebhookOutcome =
 @Injectable()
 export class ZernioWebhookService {
   private readonly logger = createLogger('ZernioWebhookService');
+  private readonly recoveryAttemptAt = new Map<string, number>();
 
   constructor(
     private readonly sessions: SessionService,
@@ -52,12 +53,29 @@ export class ZernioWebhookService {
       // session ids and engine choices with no credential at all.
       return 'not_a_zernio_session';
     }
-    if (typeof config.zernioWebhookSecret !== 'string' || !config.zernioWebhookSecret) {
-      this.logger.warn('Zernio webhook delivery for a session with no registered secret; refused', { sessionId });
-      return 'webhook_not_configured';
+    let secret = config.zernioWebhookSecret;
+    if (typeof secret !== 'string' || !secret) {
+      // A previous build registered the webhook but discarded its secret because Zernio returned
+      // `_id`. Only a plausible signed delivery may trigger a bounded recovery attempt.
+      const now = Date.now();
+      const last = this.recoveryAttemptAt.get(sessionId) ?? 0;
+      if (signatureHeader && /^[a-f0-9]{64}$/i.test(signatureHeader.trim()) && now - last >= 30_000) {
+        this.recoveryAttemptAt.set(sessionId, now);
+        try {
+          secret = await this.sessions.recoverZernioWebhookSecret(session, rawBody, signatureHeader.trim());
+        } catch (error) {
+          this.logger.warn('Could not recover Zernio webhook secret', {
+            sessionId, error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+      if (typeof secret !== 'string' || !secret) {
+        this.logger.warn('Zernio webhook delivery for a session with no registered secret; refused', { sessionId });
+        return 'webhook_not_configured';
+      }
     }
 
-    if (!this.verifySignature(rawBody, signatureHeader, config.zernioWebhookSecret)) {
+    if (!this.verifySignature(rawBody, signatureHeader, secret)) {
       this.logger.warn('Zernio webhook signature did not verify; refused', { sessionId });
       return 'invalid_signature';
     }
