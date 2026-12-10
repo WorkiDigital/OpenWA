@@ -251,6 +251,87 @@ describe('ZernioAdapter', () => {
     });
   });
 
+  describe('handleInboundWebhookStatus', () => {
+    it.each([
+      ['message.delivered', 'delivered'],
+      ['message.read', 'read'],
+      ['message.played', 'read'],
+      ['message.failed', 'failed'],
+    ] as const)('maps a %s event to the neutral status %s and calls onMessageAck', async (event, status) => {
+      const onMessageAck = jest.fn();
+      fetchMock.mockResolvedValueOnce(
+        jsonResponse({ phone: { display_phone_number: '+55 11 4916-9556', verified_name: 'Atendimento' } }),
+      );
+      const adapter = new ZernioAdapter(CONFIG);
+      await adapter.initialize({ onMessageAck });
+
+      adapter.handleInboundWebhookStatus({
+        id: 'evt_1',
+        event,
+        message: { platformMessageId: 'wamid.abc123' },
+        conversation: { participantId: '5585999998888' },
+      });
+
+      expect(onMessageAck).toHaveBeenCalledWith('wamid.abc123', status, '5585999998888@c.us');
+    });
+
+    it('prefers platformMessageId over the internal message id, matching what sendTextMessage returned', async () => {
+      const onMessageAck = jest.fn();
+      fetchMock.mockResolvedValueOnce(
+        jsonResponse({ phone: { display_phone_number: '+55 11 4916-9556', verified_name: 'Atendimento' } }),
+      );
+      const adapter = new ZernioAdapter(CONFIG);
+      await adapter.initialize({ onMessageAck });
+
+      adapter.handleInboundWebhookStatus({
+        event: 'message.read',
+        message: { id: 'internal_zernio_id', platformMessageId: 'wamid.the-real-one' },
+        conversation: { participantId: '5585999998888' },
+      });
+
+      expect(onMessageAck).toHaveBeenCalledWith('wamid.the-real-one', 'read', '5585999998888@c.us');
+    });
+
+    it('ignores message.held: no neutral DeliveryStatus maps to it, and it is never subscribed to anyway', async () => {
+      const onMessageAck = jest.fn();
+      fetchMock.mockResolvedValueOnce(
+        jsonResponse({ phone: { display_phone_number: '+55 11 4916-9556', verified_name: 'Atendimento' } }),
+      );
+      const adapter = new ZernioAdapter(CONFIG);
+      await adapter.initialize({ onMessageAck });
+
+      adapter.handleInboundWebhookStatus({ event: 'message.held', message: { platformMessageId: 'wamid.abc' } });
+
+      expect(onMessageAck).not.toHaveBeenCalled();
+    });
+
+    it('drops a status event with no identifiable message id, without calling onMessageAck', async () => {
+      const onMessageAck = jest.fn();
+      fetchMock.mockResolvedValueOnce(
+        jsonResponse({ phone: { display_phone_number: '+55 11 4916-9556', verified_name: 'Atendimento' } }),
+      );
+      const adapter = new ZernioAdapter(CONFIG);
+      await adapter.initialize({ onMessageAck });
+
+      adapter.handleInboundWebhookStatus({ event: 'message.delivered', message: {} });
+
+      expect(onMessageAck).not.toHaveBeenCalled();
+    });
+
+    it('still calls onMessageAck with an undefined chatId when the conversation names no participant', async () => {
+      const onMessageAck = jest.fn();
+      fetchMock.mockResolvedValueOnce(
+        jsonResponse({ phone: { display_phone_number: '+55 11 4916-9556', verified_name: 'Atendimento' } }),
+      );
+      const adapter = new ZernioAdapter(CONFIG);
+      await adapter.initialize({ onMessageAck });
+
+      adapter.handleInboundWebhookStatus({ event: 'message.delivered', message: { platformMessageId: 'wamid.abc' } });
+
+      expect(onMessageAck).toHaveBeenCalledWith('wamid.abc', 'delivered', undefined);
+    });
+  });
+
   describe('unsupported surface', () => {
     it.each(['createGroup', 'sendPollMessage', 'postTextStatus', 'getCatalog', 'getLabels', 'subscribeToChannel'] as const)(
       '%s throws EngineNotSupportedError',

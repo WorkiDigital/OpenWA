@@ -143,7 +143,8 @@ export interface ZernioWebhookRegistration {
 
 /**
  * `POST /v1/webhooks/settings` — registers (or re-registers) the gateway's inbound webhook URL for
- * this Zernio account's `message.received` event, signed with `secret` (Zernio never generates one
+ * this Zernio account's `message.received`, `message.delivered`, `message.read` and `message.failed`
+ * events, signed with `secret` (Zernio never generates one
  * of its own — the caller's secret is what it HMAC-SHA256-signs every delivery with, so the same
  * value must be what {@link verifyZernioWebhookSignature}-equivalent code on the receiving end checks
  * against). `name` is 1-50 chars; Zernio caps webhooks per account (reported as low as 10 in some

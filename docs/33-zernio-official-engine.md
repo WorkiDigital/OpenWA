@@ -107,7 +107,8 @@ every message it relays arrives as an HTTP webhook. Creating a Zernio session th
 1. Generates a random per-session secret (`config.zernioWebhookSecret`, never returned by any API
    response — not even to the dashboard, which only ever shows the URL).
 2. Best-effort registers `POST {BASE_URL}/api/zernio-webhook/<sessionId>` with Zernio
-   (`POST /v1/webhooks/settings`, `events: ["message.received"]`), signed with that secret.
+   (`POST /v1/webhooks/settings`, `events: ["message.received", "message.delivered", "message.read",
+   "message.failed"]`), signed with that secret.
 
 Step 2 only runs when `BASE_URL` is set to something other than `localhost`/`127.0.0.1` — Zernio's
 servers cannot reach a loopback address, so there is nothing useful to register in that case (or in
@@ -144,9 +145,31 @@ for `Zernio inbound webhook payload` and compare the actual shape against `zerni
 **Out of scope in this slice** (documented, not implemented): multiple attachments per message (only
 the first is kept), downloading the attachment's bytes (reported with `omitted: true` — arrived, not
 fetched), delivery-id dedup (Zernio's own docs say the same event can be redelivered; relied on the
-existing message pipeline's own dedup-by-id instead of adding a second one here), reactions, read
-receipts the recipient sends back, and anything group-shaped (the Cloud API's WhatsApp groups are not
-the same concept Baileys/whatsapp-web.js expose).
+existing message pipeline's own dedup-by-id instead of adding a second one here), reactions, and
+anything group-shaped (the Cloud API's WhatsApp groups are not the same concept Baileys/whatsapp-web.js
+expose). Read receipts the recipient sends back for a message this session **sent** are covered below
+(§33.5.1) — this section is about inbound *messages*, not delivery status of outbound ones.
+
+### 33.5.1 Delivery/read status of a sent message
+
+A message this session sent can advance past `sent`: Zernio's `message.delivered`, `message.read` and
+`message.failed` webhook events (`message.played`, the voice-note-listened variant, is treated the same
+as `read`) are mapped to the gateway's neutral `DeliveryStatus` and handed to
+`ZernioAdapter.handleInboundWebhookStatus`, which calls `onMessageAck` exactly as Baileys/whatsapp-web.js
+do for their own acks — the same forward-only merge in `message-status.util.ts` applies, so a
+late/out-of-order delivery can never downgrade a tick already shown as read. `message.held` (an interim
+pacing hold Zernio can report before a terminal state) carries no neutral status and is not subscribed
+to.
+
+The event names above are the real wire values, confirmed against the `@zernio/node` SDK's published
+webhook payload type (`WebhookPayloadMessageDeliveryStatus`) — not guessed. The same payload-shape
+uncertainty as §33.5's inbound-message mapping applies: `platform_message_id` (the same id
+`sendTextMessage`/`sendMedia` return as `MessageResult.id`) is read ahead of the generic `id` field so
+the ack lands on the row the gateway actually stored the send under.
+
+**Still not covered**: presence (`setOnlinePresence`/`subscribeToPresence`) and marking an *inbound*
+message as read from this side (`sendSeen`) — both continue to answer `501`. This slice is only about
+the tick on a message this session sent.
 
 **Cross-tenant guard.** It is not confirmed whether Zernio scopes webhook *delivery* to the one
 account a webhook was registered for, or fires every registered URL for every account under the API
