@@ -1430,6 +1430,14 @@ export function Sessions() {
                 <span className={`status-pill ${session.status}`}>{formatSessionStatus(t, session.status)}</span>
               </div>
 
+              {session.engine === 'zernio' && session.zernioWebhookUrl && (
+                <div className="zernio-webhook-hint">
+                  <p>{t('sessions.zernioWebhookLabel')}</p>
+                  <code title={session.zernioWebhookUrl}>{session.zernioWebhookUrl}</code>
+                  <p className="input-hint">{t('sessions.zernioWebhookHint')}</p>
+                </div>
+              )}
+
               {awaitsPairing(session) ? (
                 <>
                   <div className="qr-placeholder">

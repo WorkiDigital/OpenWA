@@ -467,6 +467,8 @@
     "newSession": "New Session",
     "engineOfficial": "Official",
     "engineOfficialHint": "Sends through the official Meta WhatsApp Business Cloud API via Zernio, not WhatsApp Web.",
+    "zernioWebhookLabel": "Zernio inbound webhook URL",
+    "zernioWebhookHint": "Register this exact URL in Zernio (Settings > Webhooks) if it was not registered automatically, so messages sent to this number appear here.",
     "searchPlaceholder": "Search sessions...",
     "filter": {
       "all": "All Status",

@@ -470,10 +470,10 @@
     "subtitle": "Gestisci le tue sessioni WhatsApp e le connessioni tramite codice QR",
     "feedDisconnected": "Aggiornamenti in tempo reale disconnessi",
     "newSession": "Nuova Sessione",
-
     "engineOfficial": "Official",
-
     "engineOfficialHint": "Sends through the official Meta WhatsApp Business Cloud API via Zernio, not WhatsApp Web.",
+    "zernioWebhookLabel": "Zernio inbound webhook URL",
+    "zernioWebhookHint": "Register this exact URL in Zernio (Settings > Webhooks) if it was not registered automatically, so messages sent to this number appear here.",
     "searchPlaceholder": "Cerca sessioni...",
     "filter": {
       "all": "Tutti gli stati",
@@ -499,25 +499,15 @@
       "errorTitle": "Creazione Fallita",
       "errorDefault": "Impossibile creare la sessione",
       "tooShort": "Il nome deve contenere almeno 3 caratteri.",
-
       "engine": {
-
         "label": "Engine",
-
         "default": "WhatsApp (unofficial)",
-
         "zernio": "Zernio (official Meta Cloud API)",
-
         "zernioHint": "Sends through the official WhatsApp Business Cloud API via Zernio, not WhatsApp Web, no QR pairing. See docs/33-zernio-official-engine.md for scope and limitations.",
-
         "accountIdLabel": "Zernio account ID",
-
         "accountIdPlaceholder": "e.g., 6b171a08c4f963365c7a1573",
-
         "apiKeyLabel": "Zernio API key",
-
         "apiKeyPlaceholder": "Your Zernio API key"
-
       }
     },
     "delete": {

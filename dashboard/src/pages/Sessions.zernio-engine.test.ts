@@ -21,6 +21,7 @@ const ZERNIO_SESSION = {
   status: 'ready',
   engineLoaded: true,
   engine: 'zernio',
+  zernioWebhookUrl: 'https://api.example.com/api/zernio-webhook/sess-zernio',
   phone: '15550002222',
   createdAt: '2026-01-01T00:00:00.000Z',
   updatedAt: '2026-01-01T00:00:00.000Z',
@@ -96,6 +97,27 @@ test('a zernio-engine session shows the Official badge; an ordinary session show
 
   assert.ok(rtl.within(zernioCard as HTMLElement).getByText('Official'));
   assert.equal(rtl.within(defaultCard as HTMLElement).queryByText('Official'), null);
+});
+
+test('a zernio session with a registered webhook shows its URL; an ordinary session shows nothing', async () => {
+  const { screen } = rtl;
+  renderSessions();
+  const zernioCard = (await screen.findByText('official-number')).closest('.session-card')!;
+  const defaultCard = (await screen.findByText('unofficial-number')).closest('.session-card')!;
+
+  assert.ok(
+    rtl.within(zernioCard as HTMLElement).getByText('https://api.example.com/api/zernio-webhook/sess-zernio'),
+  );
+  assert.equal(rtl.within(defaultCard as HTMLElement).queryByText(/zernio-webhook/), null);
+});
+
+test('a zernio session with no webhook URL yet (auto-registration skipped/failed) shows no webhook block', async () => {
+  const { screen } = rtl;
+  sessionList = [{ ...ZERNIO_SESSION, zernioWebhookUrl: null }, DEFAULT_SESSION];
+  renderSessions();
+  const zernioCard = (await screen.findByText('official-number')).closest('.session-card')!;
+
+  assert.equal(rtl.within(zernioCard as HTMLElement).queryByText(/zernio-webhook/), null);
 });
 
 test('creating a Zernio session posts config.engine=zernio with the account id and API key, not a proxy', async () => {

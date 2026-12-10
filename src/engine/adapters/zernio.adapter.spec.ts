@@ -93,6 +93,20 @@ describe('ZernioAdapter', () => {
       const adapter = new ZernioAdapter(CONFIG);
       await expect(adapter.sendTextMessage('5511988887777', 'oi')).rejects.toThrow(EngineNotReadyError);
     });
+
+    it('strips the neutral @c.us suffix before calling Zernio (participantId is a bare phone number)', async () => {
+      const adapter = await readyAdapter();
+      fetchMock.mockResolvedValueOnce(jsonResponse({ data: { messageId: 'm1', conversationId: 'c1' } }));
+
+      await adapter.sendTextMessage('5511988887777@c.us', 'oi');
+
+      expect(fetchMock).toHaveBeenLastCalledWith(
+        expect.stringContaining('/v1/inbox/conversations'),
+        expect.objectContaining({
+          body: JSON.stringify({ accountId: 'acc-1', participantId: '5511988887777', message: 'oi', category: 'utility' }),
+        }),
+      );
+    });
   });
 
   describe('media sends', () => {
@@ -149,6 +163,91 @@ describe('ZernioAdapter', () => {
       await expect(adapter.sendImageMessage('5511988887777', { mimetype: 'image/png', data: 'aGVsbG8=' })).rejects.toThrow(
         EngineRefusedError,
       );
+    });
+  });
+
+  describe('handleInboundWebhookMessage', () => {
+    it('maps a message.received payload to the neutral IncomingMessage shape and calls onMessage', async () => {
+      const onMessage = jest.fn();
+      fetchMock.mockResolvedValueOnce(
+        jsonResponse({ phone: { display_phone_number: '+55 11 4916-9556', verified_name: 'Atendimento' } }),
+      );
+      const adapter = new ZernioAdapter(CONFIG);
+      await adapter.initialize({ onMessage });
+
+      adapter.handleInboundWebhookMessage({
+        id: 'evt_1',
+        event: 'message.received',
+        message: {
+          id: 'wamid_1',
+          conversation_id: 'conv_1',
+          platform: 'whatsapp',
+          platform_message_id: 'wamid_1',
+          text: 'oi, tudo bem?',
+          sender: { phone: '+5511988887777' },
+          sent_at: 1700000000,
+        },
+      });
+
+      expect(onMessage).toHaveBeenCalledTimes(1);
+      const [message] = onMessage.mock.calls[0];
+      expect(message).toMatchObject({
+        id: 'wamid_1',
+        from: '5511988887777@c.us',
+        to: '551149169556@c.us',
+        chatId: '5511988887777@c.us',
+        body: 'oi, tudo bem?',
+        type: 'text',
+        timestamp: 1700000000,
+        fromMe: false,
+        isGroup: false,
+        kind: 'individual',
+      });
+    });
+
+    it('caches the conversation id from the inbound payload so a reply reuses it instead of opening a new one', async () => {
+      const adapter = await readyAdapter();
+      adapter.handleInboundWebhookMessage({
+        message: { conversation_id: 'conv_cached', sender: { phone: '5511988887777' }, text: 'oi' },
+      });
+
+      fetchMock.mockResolvedValueOnce(jsonResponse({ data: { messageId: 'm1' } }));
+      await adapter.sendTextMessage('5511988887777@c.us', 'resposta');
+
+      expect(fetchMock).toHaveBeenLastCalledWith(
+        expect.stringContaining('/v1/inbox/conversations/conv_cached/messages'),
+        expect.anything(),
+      );
+    });
+
+    it('drops a payload with no identifiable sender, without calling onMessage', async () => {
+      const onMessage = jest.fn();
+      fetchMock.mockResolvedValueOnce(jsonResponse({ phone: { display_phone_number: '+5511999999999' } }));
+      const adapter = new ZernioAdapter(CONFIG);
+      await adapter.initialize({ onMessage });
+      adapter.handleInboundWebhookMessage({ message: { text: 'sem remetente' } });
+      expect(onMessage).not.toHaveBeenCalled();
+    });
+
+    it('drops a payload whose accountId names a different Zernio account than this session (cross-tenant guard)', async () => {
+      const onMessage = jest.fn();
+      fetchMock.mockResolvedValueOnce(jsonResponse({ phone: { display_phone_number: '+5511999999999' } }));
+      const adapter = new ZernioAdapter(CONFIG);
+      await adapter.initialize({ onMessage });
+      adapter.handleInboundWebhookMessage({
+        accountId: 'some-other-account',
+        message: { sender: { phone: '5511988887777' }, text: 'oi' },
+      });
+      expect(onMessage).not.toHaveBeenCalled();
+    });
+
+    it('accepts a payload that names no accountId at all (not every Zernio payload shape is confirmed to carry one)', async () => {
+      const onMessage = jest.fn();
+      fetchMock.mockResolvedValueOnce(jsonResponse({ phone: { display_phone_number: '+5511999999999' } }));
+      const adapter = new ZernioAdapter(CONFIG);
+      await adapter.initialize({ onMessage });
+      adapter.handleInboundWebhookMessage({ message: { sender: { phone: '5511988887777' }, text: 'oi' } });
+      expect(onMessage).toHaveBeenCalledTimes(1);
     });
   });
 

@@ -472,6 +472,8 @@
     "newSession": "Nova sessão",
     "engineOfficial": "Oficial",
     "engineOfficialHint": "Envia pela API oficial do WhatsApp Business Cloud (Meta) via Zernio, não pelo WhatsApp Web.",
+    "zernioWebhookLabel": "URL do webhook de entrada da Zernio",
+    "zernioWebhookHint": "Cadastre essa URL exata na Zernio (Configurações > Webhooks) se ela não foi registrada automaticamente, para que mensagens recebidas nesse número apareçam aqui.",
     "searchPlaceholder": "Pesquisar sessões...",
     "filter": {
       "all": "Todos os status",

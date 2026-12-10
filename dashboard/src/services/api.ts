@@ -66,6 +66,8 @@ export interface Session {
   name: string;
   /** This session's engine ('zernio' for an official-API session), or absent/null for an ordinary one. See docs/33-zernio-official-engine.md. */
   engine?: string | null;
+  /** Present only when `engine` is 'zernio': the URL to register (or confirm registered) as this session's Zernio inbound webhook. */
+  zernioWebhookUrl?: string | null;
   status:
     | 'created'
     | 'initializing'

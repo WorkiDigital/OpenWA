@@ -465,10 +465,10 @@
     "subtitle": "管理你的 WhatsApp 会话和 QR 码连接",
     "feedDisconnected": "实时更新已断开",
     "newSession": "新建会话",
-
     "engineOfficial": "Official",
-
     "engineOfficialHint": "Sends through the official Meta WhatsApp Business Cloud API via Zernio, not WhatsApp Web.",
+    "zernioWebhookLabel": "Zernio inbound webhook URL",
+    "zernioWebhookHint": "Register this exact URL in Zernio (Settings > Webhooks) if it was not registered automatically, so messages sent to this number appear here.",
     "searchPlaceholder": "搜索会话...",
     "filter": {
       "all": "所有状态",
@@ -494,25 +494,15 @@
       "errorTitle": "创建失败",
       "errorDefault": "创建会话失败",
       "tooShort": "名称至少需要 3 个字符。",
-
       "engine": {
-
         "label": "Engine",
-
         "default": "WhatsApp (unofficial)",
-
         "zernio": "Zernio (official Meta Cloud API)",
-
         "zernioHint": "Sends through the official WhatsApp Business Cloud API via Zernio, not WhatsApp Web, no QR pairing. See docs/33-zernio-official-engine.md for scope and limitations.",
-
         "accountIdLabel": "Zernio account ID",
-
         "accountIdPlaceholder": "e.g., 6b171a08c4f963365c7a1573",
-
         "apiKeyLabel": "Zernio API key",
-
         "apiKeyPlaceholder": "Your Zernio API key"
-
       }
     },
     "delete": {

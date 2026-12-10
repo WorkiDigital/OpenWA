@@ -678,6 +678,27 @@
   color: var(--primary-text, #1d4ed8);
 }
 
+/* The inbound webhook URL on a Zernio session's card — read-only, meant to be copied into Zernio's
+   own webhook settings when auto-registration did not run (see docs/33-zernio-official-engine.md). */
+.sessions-page .zernio-webhook-hint {
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+  background: var(--surface-muted, rgba(0, 0, 0, 0.03));
+  font-size: 0.8rem;
+}
+
+.sessions-page .zernio-webhook-hint p:first-child {
+  margin: 0 0 0.25rem;
+  font-weight: 600;
+}
+
+.sessions-page .zernio-webhook-hint code {
+  display: block;
+  overflow-wrap: break-word;
+  font-size: 0.75rem;
+}
+
 /* Status Pill for Card Headers. The detail modal's .status-badge takes the same tint for each status below,
    except disconnected (its own grey above) and action_required (a lighter tint of its own). */
 .sessions-page .status-pill {

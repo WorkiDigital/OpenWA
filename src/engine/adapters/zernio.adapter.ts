@@ -46,6 +46,30 @@ import {
   uploadMediaDirect,
   type ZernioAttachmentType,
 } from './zernio-api';
+import { chatKind, userPart } from '../identity/wa-id';
+
+/** One `InboxWebhookMessage`-shaped delivery, best-effort per Zernio's documented (not fully published)
+ * schema — see {@link ZernioAdapter.handleInboundWebhookMessage}. Every field is read defensively. */
+export interface ZernioInboundWebhookPayload {
+  [key: string]: unknown;
+}
+
+/** First present key's value among `keys`, from a plain object — `undefined` when `obj` isn't one or none match. */
+function pick(obj: unknown, ...keys: string[]): unknown {
+  if (!obj || typeof obj !== 'object') return undefined;
+  const record = obj as Record<string, unknown>;
+  for (const key of keys) {
+    if (record[key] !== undefined && record[key] !== null) return record[key];
+  }
+  return undefined;
+}
+
+/** `value` as a non-empty string, else `undefined` — numbers are coerced (some fields arrive as either). */
+function asString(value: unknown): string | undefined {
+  if (typeof value === 'string') return value.trim() || undefined;
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  return undefined;
+}
 
 export interface ZernioAdapterConfig {
   sessionId: string;
@@ -157,11 +181,18 @@ export class ZernioAdapter implements IWhatsAppEngine {
   // Messaging — the one slice this engine actually implements
   // ---------------------------------------------------------------------------
 
-  /** Resolves the Zernio conversation id for `chatId` (a phone number), creating it with `openingText` when none is cached yet. */
+  /**
+   * Resolves the Zernio conversation id for `chatId`, creating it with `openingText` when none is
+   * cached yet. `chatId` arrives in the neutral dialect (`<phone>@c.us`, per the interface's own
+   * contract — see the file header of whatsapp-engine.interface.ts); `userPart` strips that suffix
+   * because Zernio's `participantId` is a bare phone number, never the `@c.us`-qualified form. The
+   * `conversations` cache stays keyed by the ORIGINAL neutral chatId, matching how an inbound webhook
+   * populates the same map (see `handleInboundWebhookMessage`) — both sides agree on one key shape.
+   */
   private async resolveConversation(chatId: string, openingText: string): Promise<string> {
     const cached = this.conversations.get(chatId);
     if (cached) return cached;
-    const result = await createInboxConversation(this.config, this.config.accountId, chatId, openingText);
+    const result = await createInboxConversation(this.config, this.config.accountId, userPart(chatId), openingText);
     this.conversations.set(chatId, result.conversationId);
     return result.conversationId;
   }
@@ -173,7 +204,7 @@ export class ZernioAdapter implements IWhatsAppEngine {
       const result = await sendInboxMessage(this.config, cached, this.config.accountId, { message: text });
       return { id: result.messageId, timestamp: Math.floor(Date.now() / 1000) };
     }
-    const result = await createInboxConversation(this.config, this.config.accountId, chatId, text);
+    const result = await createInboxConversation(this.config, this.config.accountId, userPart(chatId), text);
     this.conversations.set(chatId, result.conversationId);
     return { id: result.messageId, timestamp: Math.floor(Date.now() / 1000) };
   }
@@ -192,7 +223,7 @@ export class ZernioAdapter implements IWhatsAppEngine {
           'Zernio engine: a media message to a chat with no open conversation needs a caption (WhatsApp requires text to start a business-initiated conversation); send a text message first, or include a caption',
         );
       }
-      const opened = await createInboxConversation(this.config, this.config.accountId, chatId, media.caption);
+      const opened = await createInboxConversation(this.config, this.config.accountId, userPart(chatId), media.caption);
       this.conversations.set(chatId, opened.conversationId);
       const result = await sendInboxMessage(this.config, opened.conversationId, this.config.accountId, { attachmentUrl, attachmentType });
       return { id: result.messageId, timestamp: Math.floor(Date.now() / 1000) };
@@ -203,6 +234,147 @@ export class ZernioAdapter implements IWhatsAppEngine {
       message: media.caption,
     });
     return { id: result.messageId, timestamp: Math.floor(Date.now() / 1000) };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Inbound — fed by the webhook controller (src/modules/zernio-webhook), not by a live connection:
+  // Zernio delivers inbound messages over HTTP, so there is no persistent socket pushing events the
+  // way Baileys/whatsapp-web.js have. ZernioWebhookService looks up this session's live engine
+  // instance and calls this method directly once the delivery's signature has verified.
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Maps one Zernio `message.received` webhook delivery to the gateway's neutral `IncomingMessage`
+   * and hands it to `callbacks.onMessage`, exactly as Baileys/whatsapp-web.js do for a live inbound
+   * message — persistence, the websocket emit, `message:received` hooks and webhook egress all follow
+   * from that one call, unchanged.
+   *
+   * Zernio's `message.received` payload shape is confirmed only to this extent (Zernio has not
+   * published a full JSON schema for it at the time of writing — see docs/33-zernio-official-engine.md
+   * §"Payload uncertainty"): an envelope of `{id, event, timestamp, ...}` wrapping a message object
+   * (`InboxWebhookMessage`: id, conversation_id, platform, platform_message_id, direction, text,
+   * attachments[], sender, sent_at, is_read) and a conversation object (participant_id/participant_name).
+   * Every field below is read defensively with fallbacks across the field-name variants Zernio's own
+   * docs and SDKs disagree on, and the FULL raw payload is logged at `debug` once per call so a
+   * mapping gap is diagnosable from a real delivery instead of guessed at twice.
+   */
+  handleInboundWebhookMessage(payload: ZernioInboundWebhookPayload): void {
+    this.logger.debug('Zernio inbound webhook payload', { sessionId: this.config.sessionId, payload });
+
+    const message = (pick(payload, 'message') ?? payload) as Record<string, unknown>;
+    const conversation = (pick(payload, 'conversation') ?? {}) as Record<string, unknown>;
+
+    // Cross-tenant guard: the webhook controller already routes by this session's own URL, but
+    // nothing confirms Zernio scopes webhook *delivery* to one account rather than firing every
+    // registered URL for every account under the API key (unconfirmed either way — see
+    // docs/33-zernio-official-engine.md §"Payload uncertainty"). When the payload names an account
+    // at all, require it to match; a payload that names none is processed anyway (routing-by-URL is
+    // still a real signal), but logged so a real cross-account leak is at least detectable.
+    const payloadAccountId = asString(
+      pick(payload, 'accountId', 'account_id') ?? pick((pick(payload, 'account') as Record<string, unknown>) ?? {}, 'id'),
+    );
+    if (payloadAccountId && payloadAccountId !== this.config.accountId) {
+      this.logger.warn('Zernio inbound webhook named a different accountId than this session; dropped', {
+        sessionId: this.config.sessionId,
+        expectedAccountId: this.config.accountId,
+      });
+      return;
+    }
+    if (!payloadAccountId) {
+      this.logger.debug('Zernio inbound webhook carried no accountId to cross-check against this session', {
+        sessionId: this.config.sessionId,
+      });
+    }
+
+    const senderDigits = this.extractSenderDigits(message, conversation);
+    if (!senderDigits) {
+      this.logger.warn('Zernio inbound webhook carried no identifiable sender; dropped', {
+        sessionId: this.config.sessionId,
+      });
+      return;
+    }
+    const chatId = `${senderDigits}@c.us`;
+
+    const conversationId = asString(pick(message, 'conversation_id', 'conversationId')) ?? asString(conversation.id);
+    if (conversationId) this.conversations.set(chatId, conversationId);
+
+    const id =
+      asString(pick(message, 'platform_message_id', 'platformMessageId', 'id')) ?? asString(payload.id) ?? `zernio_${Date.now()}`;
+    const text = asString(pick(message, 'text', 'body')) ?? '';
+    const sentAtRaw = pick(message, 'sent_at', 'sentAt', 'timestamp') ?? payload.timestamp;
+    const timestamp = this.toUnixSeconds(sentAtRaw);
+    const media = this.extractMedia(pick(message, 'attachments'));
+
+    const incoming: IncomingMessage = {
+      id,
+      from: chatId,
+      to: `${(this.phone ?? '').replace(/\D/g, '')}@c.us`,
+      chatId,
+      body: text,
+      type: media ? media.type : 'text',
+      timestamp,
+      fromMe: false,
+      isGroup: false,
+      kind: chatKind(chatId),
+      ...(media ? { media: media.media } : {}),
+    };
+
+    this.callbacks.onMessage?.(incoming);
+  }
+
+  /** Best-effort sender phone, digits only — tries every shape Zernio's docs/SDK have shown for `sender`. */
+  private extractSenderDigits(message: Record<string, unknown>, conversation: Record<string, unknown>): string | undefined {
+    const sender = message.sender;
+    const fromSenderObject =
+      sender && typeof sender === 'object'
+        ? asString((sender as Record<string, unknown>).phone) ??
+          asString((sender as Record<string, unknown>).msisdn) ??
+          asString((sender as Record<string, unknown>).id)
+        : undefined;
+    const raw =
+      fromSenderObject ??
+      asString(sender) ??
+      asString(message.from) ??
+      asString(conversation.participant_id) ??
+      asString(conversation.participantId);
+    if (!raw) return undefined;
+    // Strip anything that isn't a digit (a `+55...`, a `@c.us`/`@s.whatsapp.net` suffix, or a raw E.164 string).
+    const digits = raw.replace(/\D/g, '');
+    return digits.length >= 5 ? digits : undefined;
+  }
+
+  /** Unix seconds from whatever Zernio sent: an ISO string, seconds, or milliseconds. Falls back to now. */
+  private toUnixSeconds(value: unknown): number {
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      return value > 1e12 ? Math.floor(value / 1000) : Math.floor(value);
+    }
+    if (typeof value === 'string') {
+      const parsed = Date.parse(value);
+      if (!Number.isNaN(parsed)) return Math.floor(parsed / 1000);
+      const asNumber = Number(value);
+      if (Number.isFinite(asNumber)) return asNumber > 1e12 ? Math.floor(asNumber / 1000) : Math.floor(asNumber);
+    }
+    return Math.floor(Date.now() / 1000);
+  }
+
+  /**
+   * Best-effort first attachment, mapped to the neutral media shape. Out of scope (documented, not
+   * implemented): multiple attachments per message — only the first is kept, matching the single
+   * `media` slot `IncomingMessage` has room for.
+   */
+  private extractMedia(attachments: unknown): { type: IncomingMessage['type']; media: NonNullable<IncomingMessage['media']> } | undefined {
+    if (!Array.isArray(attachments) || attachments.length === 0) return undefined;
+    const first = attachments[0] as Record<string, unknown>;
+    const url = asString(pick(first, 'url', 'attachment_url', 'attachmentUrl'));
+    const mimetype = asString(pick(first, 'mimetype', 'mime_type', 'content_type')) ?? 'application/octet-stream';
+    if (!url) return undefined;
+    // No bytes are downloaded here (out of scope: would need an authenticated fetch of Zernio's
+    // media URL) — the media is reported `omitted`, same contract a size-capped download uses, so a
+    // consumer already knows to treat it as "arrived, not fetched" rather than silently losing it.
+    const kind = mimetype.split('/')[0];
+    const type: IncomingMessage['type'] =
+      kind === 'image' ? 'image' : kind === 'video' ? 'video' : kind === 'audio' ? 'audio' : 'document';
+    return { type, media: { mimetype, omitted: true, filename: asString(pick(first, 'filename', 'name')) } };
   }
 
   /** Zernio's `attachmentUrl` must be a public URL; a caller-supplied Buffer/base64 is uploaded first. A caller-supplied `http(s)://` URL is passed through as-is. */

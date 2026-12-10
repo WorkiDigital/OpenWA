@@ -137,6 +137,34 @@ export async function sendInboxMessage(
   return { messageId, conversationId };
 }
 
+export interface ZernioWebhookRegistration {
+  id: string;
+}
+
+/**
+ * `POST /v1/webhooks/settings` — registers (or re-registers) the gateway's inbound webhook URL for
+ * this Zernio account's `message.received` event, signed with `secret` (Zernio never generates one
+ * of its own — the caller's secret is what it HMAC-SHA256-signs every delivery with, so the same
+ * value must be what {@link verifyZernioWebhookSignature}-equivalent code on the receiving end checks
+ * against). `name` is 1-50 chars; Zernio caps webhooks per account (reported as low as 10 in some
+ * API versions), so a redeploy that creates a new session should not call this more than once per
+ * session — see docs/33-zernio-official-engine.md for the retry/cleanup story this slice leaves out.
+ */
+export async function createWebhookSettings(
+  config: ZernioClientConfig,
+  params: { name: string; url: string; secret: string; events: string[] },
+): Promise<ZernioWebhookRegistration> {
+  const data = (await zernioFetch(config, 'POST', '/v1/webhooks/settings', {
+    name: params.name,
+    url: params.url,
+    secret: params.secret,
+    events: params.events,
+  })) as { data?: { id?: string } } & { id?: string };
+  const id = data.data?.id ?? data.id;
+  if (!id) throw new EngineRefusedError('Zernio createWebhookSettings returned no webhook id');
+  return { id };
+}
+
 /**
  * `POST /v1/media/upload-direct` (multipart) — uploads raw bytes and returns a public URL, since
  * Zernio's `attachmentUrl` must be publicly reachable and OpenWA callers hand this adapter base64 or

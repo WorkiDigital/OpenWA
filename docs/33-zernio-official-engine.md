@@ -84,18 +84,74 @@ absent).
 
 **Everything else throws `EngineNotSupportedError` (HTTP 501)** — the exact contract Baileys and
 whatsapp-web.js already use for their own gaps (see `docs/29-engine-capability-matrix.md`): groups,
-channels, catalog, polls, status/stories, labels, reactions, read receipts, presence, chat history
-reads, profile writes, and **every inbound path** — a Zernio session's `GET /sessions/:id/chats` or
-`GET /sessions/:id/messages/:chatId` history is empty, and no `message.received` ever fires for it.
-Zernio's own webhooks (`message.received`, `conversation.started`) are not wired into OpenWA in this
-slice; that is the natural next step if this engine grows beyond sending.
+channels, catalog, polls, status/stories, labels, reactions, read receipts, presence, and
+`GET /sessions/:id/chats`/history reads — a Zernio session's chat list and message history stay
+empty; **incoming text and media messages are the one exception, via the webhook in §33.5**, not
+through those history routes.
 
-## 33.5 Known platform and implementation limits
+## 33.5 Receiving messages (inbound webhook)
+
+Zernio has no persistent socket to push inbound events over the way Baileys/whatsapp-web.js do —
+every message it relays arrives as an HTTP webhook. Creating a Zernio session therefore also:
+
+1. Generates a random per-session secret (`config.zernioWebhookSecret`, never returned by any API
+   response — not even to the dashboard, which only ever shows the URL).
+2. Best-effort registers `POST {BASE_URL}/api/zernio-webhook/<sessionId>` with Zernio
+   (`POST /v1/webhooks/settings`, `events: ["message.received"]`), signed with that secret.
+
+Step 2 only runs when `BASE_URL` is set to something other than `localhost`/`127.0.0.1` — Zernio's
+servers cannot reach a loopback address, so there is nothing useful to register in that case (or in
+dev without `BASE_URL` at all). When it is skipped, or the Zernio API call itself fails (account over
+its webhook cap, Zernio down), the session still works for **sending**; the dashboard's session card
+shows the webhook URL for the operator to paste into Zernio's own dashboard (Settings → Webhooks) by
+hand. Nothing about sending depends on this working.
+
+**Verifying a delivery** (`src/modules/zernio-webhook/`): the route is `@Public()` — Zernio has no
+OpenWA API key to present — so `X-Zernio-Signature` (lowercase hex HMAC-SHA256 of the raw request
+body, keyed by that session's secret; the documented legacy alias `X-Late-Signature` is accepted too)
+is the *only* thing standing between this endpoint and an attacker-supplied message. The raw bytes
+are hashed, never a re-serialized copy of the parsed JSON (which can disagree byte-for-byte and would
+make every real delivery fail), and the comparison is `constantTimeEqual` (same helper the rest of the
+gateway's public auth surfaces use), not a plain `!==` some of Zernio's own sample code uses. A
+session id that exists but runs another engine answers the same `404` as one that does not exist at
+all, so an unauthenticated caller cannot use this route to enumerate session ids or engine choices.
+
+**Mapping.** A verified delivery is handed to `ZernioAdapter.handleInboundWebhookMessage`, which maps
+it to the gateway's neutral `IncomingMessage` and calls `onMessage` — from there it is indistinguishable
+from a Baileys/whatsapp-web.js inbound message: persisted, emitted over the websocket, and fired
+through the `message:received` hook and webhook egress like any other.
+
+**Payload uncertainty.** Zernio has not published a complete JSON schema for `message.received` at
+the time of writing. The mapping is built from its docs pages, generated SDK models (an
+`InboxWebhookMessage`: `id`, `conversation_id`, `platform`, `platform_message_id`, `text`,
+`attachments[]`, `sender`, `sent_at`) and third-party guides, not from a confirmed real payload, and
+reads every field defensively across the name variants those sources disagree on (`text` vs `body`,
+`sent_at` vs `timestamp`, a `sender` as an object vs a bare string, and so on). The full raw payload is
+logged at `debug` on every delivery specifically so a mapping gap is diagnosable from a real message
+instead of guessed at twice — if an expected message does not show up, check the gateway's debug log
+for `Zernio inbound webhook payload` and compare the actual shape against `zernio.adapter.ts`.
+
+**Out of scope in this slice** (documented, not implemented): multiple attachments per message (only
+the first is kept), downloading the attachment's bytes (reported with `omitted: true` — arrived, not
+fetched), delivery-id dedup (Zernio's own docs say the same event can be redelivered; relied on the
+existing message pipeline's own dedup-by-id instead of adding a second one here), reactions, read
+receipts the recipient sends back, and anything group-shaped (the Cloud API's WhatsApp groups are not
+the same concept Baileys/whatsapp-web.js expose).
+
+**Cross-tenant guard.** It is not confirmed whether Zernio scopes webhook *delivery* to the one
+account a webhook was registered for, or fires every registered URL for every account under the API
+key. Routing is already by this session's own URL path, and additionally, when a delivery's payload
+names an account id at all, `handleInboundWebhookMessage` drops it unless it matches this session's
+own `zernioAccountId` — logged, not silently accepted, if it names a different one. A payload that
+names no account id at all is still processed (routing-by-URL is itself a real signal), with a debug
+log noting the cross-check could not be made.
+
+## 33.6 Known platform and implementation limits
 
 - **Direct Send is UTILITY-only.** Meta's Direct Send (used here so a brand-new number needs no
   pre-approved template) refuses marketing content. A WhatsApp Business Account not yet eligible for
   Direct Send gets every send refused with Zernio's `DIRECT_SEND_NOT_ELIGIBLE`/`DIRECT_SEND_BLOCKED`,
-  surfaced as a `403`. This is a platform/account state, not an OpenWA bug — see §33.6.
+  surfaced as a `403`. This is a platform/account state, not an OpenWA bug — see §33.7.
 - **A caption-less media send to a brand-new chat is refused**, not silently dropped: WhatsApp
   requires text (or a template) to start a business-initiated conversation, so media alone cannot open
   one. Send a text first, or include a caption.
@@ -107,7 +163,7 @@ slice; that is the natural next step if this engine grows beyond sending.
   connected number (see `GET /v1/whatsapp/number-info`'s `health_status.can_send_message` and
   `messaging_limit_tier`), entirely outside OpenWA's control.
 
-## 33.6 Troubleshooting
+## 33.7 Troubleshooting
 
 | Symptom                                                | Cause                                                                 | Fix                                                                         |
 | ------------------------------------------------------| -----------------------------------------------------------------------| -----------------------------------------------------------------------------|
@@ -117,3 +173,6 @@ slice; that is the natural next step if this engine grows beyond sending.
 | Send fails with "a media message... needs a caption"   | First media send to a brand-new chat, no caption, no open conversation | Add a caption, or send a text message to that chat first                   |
 | Voice note sent as a plain audio file, not a mic bubble | Zernio's attachment API has no `ptt`                                   | Expected — see §33.4; use a Baileys/whatsapp-web.js session for real voice notes |
 | Every group/channel/catalog/status call answers `501`  | Out of scope for this engine (§33.4)                                   | Expected; use a Baileys/whatsapp-web.js session for those features         |
+| A WhatsApp reply never shows up in the dashboard       | Webhook not registered with Zernio yet (BASE_URL unset/local, or auto-registration failed) | Copy the URL shown on the session card into Zernio → Settings → Webhooks (events: `message.received`) |
+| Webhook delivery answers `401`                         | Missing/wrong `X-Zernio-Signature`, or `config.zernioWebhookSecret` isn't set on this session | Re-register the webhook with the secret OpenWA generated (not a value you choose) — see §33.5 |
+| Webhook delivery answers `503`                         | Signature verified, but this session has no live Zernio engine (stopped) | Start the session; Zernio retries failed deliveries on its own schedule     |
