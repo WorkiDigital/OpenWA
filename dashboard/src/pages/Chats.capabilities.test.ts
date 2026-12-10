@@ -50,6 +50,7 @@ const stored = (chatId: string, id: string, body: string, ts: number): ChatMessa
 // What the gateway has stored for each chat; a test appends to it to model a message arriving.
 const rows = new Map<string, ChatMessage[]>();
 let denied: string[] = [];
+let officialSession = false;
 const calls: string[] = [];
 
 const json = (data: unknown, status = 200) =>
@@ -67,7 +68,9 @@ function installFetchStub(): void {
     const path = url.replace(/^https?:\/\/[^/]+/, '');
     calls.push(`${method} ${path}`);
     if (method === 'GET' && path === '/api/sessions') {
-      return denied.includes('sessions:read') ? blocked('sessions:read') : json([SESSION]);
+      return denied.includes('sessions:read')
+        ? blocked('sessions:read')
+        : json([{ ...SESSION, engine: officialSession ? 'zernio' : 'baileys' }]);
     }
     if (method === 'GET' && /^\/api\/sessions\/[^/]+\/chats\?/.test(path)) return json([ALICE, CAROL, DAVE]);
     if (method === 'POST' && path === `/api/sessions/${SESSION.id}/chats/read`) {
@@ -132,6 +135,7 @@ afterEach(async () => {
   queryClient?.clear();
   queryClient = undefined;
   denied = [];
+  officialSession = false;
   calls.length = 0;
   rows.clear();
 });
@@ -175,6 +179,20 @@ async function open(container: HTMLElement, name: string): Promise<HTMLElement> 
 const threadReads = (chatId: string): number =>
   calls.filter(c => c.startsWith(`GET /api/sessions/${SESSION.id}/messages?chatId=${encodeURIComponent(chatId)}&`))
     .length;
+
+test('an official Zernio chat never sends the unsupported read acknowledgement', async () => {
+  officialSession = true;
+  const container = renderAs([]);
+  const room = await open(container, 'Alice');
+  await rtl.within(room).findByText('hello from Alice');
+  // Allow the normal 750 ms trailing read to become due before checking the wire calls.
+  await new Promise(resolve => setTimeout(resolve, 900));
+  assert.equal(
+    calls.filter(c => c === `POST /api/sessions/${SESSION.id}/chats/read`).length,
+    0,
+    'the page tried to call sendSeen for a Zernio session',
+  );
+});
 
 test('a key blocked from events:read is told the page is not live, and Refresh reads the open thread again', async () => {
   const container = renderAs(['events:read']);
