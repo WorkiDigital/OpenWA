@@ -44,6 +44,7 @@ import { createWebhookSettings, listWebhookSettings } from '../../engine/adapter
 import { ZernioAdapter } from '../../engine/adapters/zernio.adapter';
 import { constantTimeEqual } from '../../common/security/constantTimeEqual';
 import { buildZernioWebhookUrl } from '../../engine/adapters/zernio-webhook-url';
+import { isKnownTerminalEngineFailure } from '../../engine/terminal-engine-failure';
 import { ACTIVE_STATUSES, Session, SessionStatus } from './entities/session.entity';
 import { STOP_MOVES, type SessionRowWrite } from './session-row-park';
 import {
@@ -461,6 +462,50 @@ export class SessionService implements OnModuleDestroy, OnModuleInit, OnApplicat
   }
 
   /**
+   * The same claimable/linked/not-stopped scan as `autoStartWhere()`, but for FAILED rows instead of
+   * DISCONNECTED ones. Kept separate (rather than folded into `autoStartWhere()` with an `In()`)
+   * because FAILED needs an extra, in-memory-only check `autoStartSessions()` applies after the
+   * fetch: see `isRetryableFailure()`. `noteSessionsLeftDown()`'s boot hint deliberately keeps using
+   * `autoStartWhere()` alone, so it still counts only what AUTO_START_SESSIONS would unconditionally
+   * start.
+   */
+  private autoRetryFailedWhere(): FindOptionsWhere<Session>[] {
+    const claimable = this.ownership?.claimableWhere() ?? [{}];
+    return claimable.map(clause => ({
+      ...clause,
+      phone: Not(IsNull()),
+      status: SessionStatus.FAILED,
+      desiredState: IsNull(),
+    }));
+  }
+
+  /**
+   * Whether a FAILED row is worth an automatic retry.
+   *
+   * FAILED is reused for two very different things: a transient exception during connect (a
+   * network blip, a slow proxy, a momentary database hiccup) and a handful of reasons the adapters
+   * deliberately mark terminal — an account ban/block (403), a connection replaced by another
+   * instance (440), a failed credential wipe after a remote logout, a stale browser profile, bad
+   * auth — each of which needs an operator and must NOT be retried blind (see
+   * terminal-engine-failure.ts; retrying a 403 "is pointless and risks worsening the account's
+   * standing", per baileys-lifecycle.ts).
+   *
+   * SessionErrorStore only holds the reason THIS process recorded, and is empty for every session on
+   * a fresh boot — including one that was FAILED for a terminal reason before the restart. That
+   * silence is treated as "not retryable" here, which is what keeps this safe at boot: nothing in
+   * sessionErrors yet means this process never watched the failure happen, so it cannot tell a
+   * transient drop from a ban, and must not guess. Once this process's own onError records a reason
+   * for a row, the periodic takeover sweep (not boot) can see it and decide. An active restriction is
+   * checked too and wins even if the recorded text does not match a known terminal reason, since the
+   * account block is the more authoritative signal.
+   */
+  private isRetryableFailure(sessionId: string): boolean {
+    if (this.sessionRestrictions.get(sessionId)) return false;
+    const reason = this.sessionErrors.get(sessionId);
+    return reason !== undefined && !isKnownTerminalEngineFailure(reason);
+  }
+
+  /**
    * Say how many linked sessions stay disconnected because AUTO_START_SESSIONS is off, and how to start
    * them. Called at boot, and by the takeover sweep when it corrects a session a vanished node left
    * behind, which was not down yet when the boot counted. Never rejects: a failed count only costs the
@@ -492,7 +537,11 @@ export class SessionService implements OnModuleDestroy, OnModuleInit, OnApplicat
    * cannot run inside the bootstrap hook. See onApplicationBootstrap.
    */
   private async autoStartSessions(): Promise<void> {
-    const sessions = await this.sessionRepository.find({ where: this.autoStartWhere() });
+    const [disconnected, failed] = await Promise.all([
+      this.sessionRepository.find({ where: this.autoStartWhere() }),
+      this.sessionRepository.find({ where: this.autoRetryFailedWhere() }),
+    ]);
+    const sessions = [...disconnected, ...failed.filter(session => this.isRetryableFailure(session.id))];
 
     if (sessions.length === 0) return;
 

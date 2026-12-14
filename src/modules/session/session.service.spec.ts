@@ -11884,6 +11884,51 @@ describe('SessionService', () => {
         }
       });
 
+      // FAILED is reused for a transient connect exception and for reasons that must never be
+      // retried blind (an account ban, a replaced connection, …). The sweep tells them apart using
+      // only what THIS process's sessionErrors/sessionRestrictions recorded, which must stay empty
+      // for anything this process never watched fail — including a FAILED row from before a restart.
+      it('auto-start retries a FAILED session only when this process recorded a non-terminal reason for it', async () => {
+        const base = { status: SessionStatus.FAILED, phone: '628333', config: {} };
+        const unseen = await sessions.save(sessions.create({ name: 'unseen-failure', ...base }));
+        const transient = await sessions.save(sessions.create({ name: 'transient-failure', ...base }));
+        const terminal = await sessions.save(sessions.create({ name: 'terminal-failure', ...base }));
+        const restricted = await sessions.save(sessions.create({ name: 'restricted-failure', ...base }));
+        (repository.find as jest.Mock).mockImplementation((opts: Parameters<Repository<Session>['find']>[0]) =>
+          sessions.find(opts),
+        );
+        jest.spyOn(lifecycle, 'start').mockResolvedValue(createMockSession());
+
+        const errors = (service as unknown as { sessionErrors: SessionErrorStore }).sessionErrors;
+        const restrictions = (service as unknown as { sessionRestrictions: SessionRestrictionStore })
+          .sessionRestrictions;
+        // unseen: nothing recorded — as if this process never watched it fail (e.g. a restart).
+        errors.set(transient.id, 'net::ERR_NAME_NOT_RESOLVED');
+        errors.set(terminal.id, `${ACCOUNT_REJECTED_REASON}: blocked`);
+        errors.set(restricted.id, 'net::ERR_NAME_NOT_RESOLVED');
+        restrictions.set(restricted.id, { kind: 'reachout_timelock', code: 'BIZ_QUALITY' });
+
+        process.env.AUTO_START_SESSIONS = 'true';
+        const startSpy = jest.spyOn(service, 'start');
+        try {
+          await (service as unknown as { autoStartSessions: () => Promise<void> }).autoStartSessions();
+
+          // Scoped to this test's own rows: the shared in-memory db can carry a leftover FAILED row
+          // from an earlier test in this describe, which must not make this assertion flaky.
+          const started = startSpy.mock.calls.map(([id]) => id);
+          expect(started).toContain(transient.id);
+          expect(started).not.toContain(unseen.id);
+          expect(started).not.toContain(terminal.id);
+          expect(started).not.toContain(restricted.id);
+        } finally {
+          delete process.env.AUTO_START_SESSIONS;
+          errors.clear(transient.id);
+          errors.clear(terminal.id);
+          errors.clear(restricted.id);
+          await service.onModuleDestroy();
+        }
+      });
+
       // A refusal (another start holds the reservation, the credential-teardown fence) means the
       // start did not happen, so the operator's stop must survive it. A launch that fails midway
       // still counts as the start the operator asked for.
