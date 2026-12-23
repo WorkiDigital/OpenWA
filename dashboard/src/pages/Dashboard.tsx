@@ -75,6 +75,8 @@ export function Dashboard() {
     }
   };
 
+  // Ordered from the whole to its parts: sessions, today's total, then what came in and went out, then webhooks.
+  // Each tone colours only the icon tile, so the cards read apart at a glance without loud backgrounds.
   const statsCards = [
     {
       // `stats.active` counts running engines — which includes initializing/qr_ready/connecting — so
@@ -83,25 +85,29 @@ export function Dashboard() {
       label: t('dashboard.stats.activeSessions'),
       value: readyCount,
       icon: MessageSquare,
+      tone: 'success',
       detail: stats ? t('dashboard.stats.sessionsDetail', { running: stats.active, total: stats.total }) : undefined,
-    },
-    {
-      label: `${t('dashboard.charts.received')} · ${t('chats.today')}`,
-      value: overview?.messages.today.received ?? unavailable,
-      icon: ArrowDownLeft,
-    },
-    {
-      label: `${t('dashboard.charts.sent')} · ${t('chats.today')}`,
-      value: overview?.messages.today.sent ?? unavailable,
-      icon: ArrowUpRight,
     },
     {
       label: t('dashboard.stats.messagesToday'),
       value: messagesToday,
       icon: Activity,
+      tone: 'primary',
       detail: overview ? `${t('dashboard.stats.totalMessages')}: ${totalMessages.toLocaleString()}` : undefined,
     },
-    { label: t('dashboard.stats.webhooksConfigured'), value: webhookCount, icon: Webhook },
+    {
+      label: `${t('dashboard.charts.received')} · ${t('chats.today')}`,
+      value: overview?.messages.today.received ?? unavailable,
+      icon: ArrowDownLeft,
+      tone: 'info',
+    },
+    {
+      label: `${t('dashboard.charts.sent')} · ${t('chats.today')}`,
+      value: overview?.messages.today.sent ?? unavailable,
+      icon: ArrowUpRight,
+      tone: 'warning',
+    },
+    { label: t('dashboard.stats.webhooksConfigured'), value: webhookCount, icon: Webhook, tone: 'neutral' },
   ];
 
   if (loading) {
@@ -146,11 +152,13 @@ export function Dashboard() {
       />
 
       <div className="stats-grid">
-        {statsCards.map(({ label, value, icon: Icon, detail }) => (
-          <div key={label} className="stat-card">
+        {statsCards.map(({ label, value, icon: Icon, tone, detail }) => (
+          <div key={label} className={`stat-card stat-tone-${tone}`}>
             <div className="stat-header">
+              <span className="stat-icon-tile" aria-hidden="true">
+                <Icon size={18} className="stat-icon" />
+              </span>
               <span className="stat-label">{label}</span>
-              <Icon size={20} className="stat-icon" />
             </div>
             <div className="stat-value">{typeof value === 'number' ? value.toLocaleString() : value}</div>
             {detail && <div className="stat-detail">{detail}</div>}

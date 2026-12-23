@@ -396,39 +396,79 @@
   gap: 0.875rem;
   margin-bottom: 1.25rem;
 }
+/* Every card stacks the same way (icon and label, number, then an optional note pinned to the bottom), so the numbers
+   line up across the row whether or not a card carries a note. */
 .dashboard .stat-card {
-  padding: 1.125rem;
-  border-radius: 11px;
-  transition: none;
+  display: flex;
+  flex-direction: column;
+  padding: 1rem 1.125rem;
+  border-radius: 12px;
+  transition: border-color 0.2s ease;
 }
 .dashboard .stat-card:hover {
   transform: none;
   box-shadow: var(--shadow-sm);
+  border-color: var(--text-muted);
 }
 .dashboard .stat-header {
-  margin-bottom: 0.5rem;
-  gap: 0.3rem;
+  justify-content: flex-start;
+  margin-bottom: 0.875rem;
+  gap: 0.625rem;
+  min-width: 0;
 }
-.dashboard .stat-label {
-  text-transform: none;
-  letter-spacing: 0;
-  font-size: 0.8rem;
-}
-.dashboard .stat-icon {
-  box-sizing: content-box;
-  padding: 0.48rem;
-  border-radius: 9px;
+.dashboard .stat-icon-tile {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 10px;
   background: var(--primary-soft);
   color: var(--primary-text);
 }
-.dashboard .stat-card:first-child .stat-icon {
+.dashboard .stat-icon {
+  flex-shrink: 0;
+  color: inherit;
+}
+.dashboard .stat-tone-success .stat-icon-tile {
+  background: color-mix(in srgb, var(--success) 14%, transparent);
   color: var(--success-text);
-  background: rgba(34, 197, 94, 0.1);
+}
+.dashboard .stat-tone-info .stat-icon-tile {
+  background: color-mix(in srgb, var(--info) 14%, transparent);
+  color: var(--info);
+}
+.dashboard .stat-tone-warning .stat-icon-tile {
+  background: color-mix(in srgb, var(--warning) 16%, transparent);
+  color: var(--warning-text);
+}
+.dashboard .stat-tone-neutral .stat-icon-tile {
+  background: var(--bg-light);
+  color: var(--text-secondary);
+}
+.dashboard .stat-label {
+  min-width: 0;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 0.8125rem;
+  line-height: 1.3;
 }
 .dashboard .stat-value {
+  font-size: 1.875rem;
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.04em;
-  line-height: 1.25;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+.dashboard .stat-detail {
+  margin-top: auto;
+  padding-top: 0.625rem;
+}
+/* With five cards on two columns the fifth would sit alone at half width; let it take the whole row. */
+@media (max-width: 600px) {
+  .dashboard .stat-card:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
 }
 .dashboard .status-badge.connected {
   color: var(--success-text);
