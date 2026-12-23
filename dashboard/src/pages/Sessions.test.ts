@@ -471,6 +471,24 @@ test('connection sharing generates a URL only after explicit action in the menu'
   assert.ok(fetchCalls.some(call => call.method === 'POST' && call.path === '/api/sessions/sess-qr-1/pairing-link'));
 });
 
+test('profile name occupies its own full-width row below the telephone', async () => {
+  const longName = 'Herickson Maia | Estrategista em Tráfego Pago';
+  SESSION_RECONNECTING.pushName = longName;
+  try {
+    resetFetchCalls();
+    renderSessions();
+    const card = (await rtl.screen.findByText(SESSION_RECONNECTING.name)).closest('.session-card') as HTMLElement;
+    const name = rtl.within(card).getByText(longName);
+    const phone = card.querySelector('.session-phone');
+    assert.equal(name.parentElement, phone?.parentElement);
+    assert.equal(name.previousElementSibling, phone);
+    assert.ok(name.classList.contains('session-profile-name'));
+    assert.equal(name.getAttribute('title'), longName);
+  } finally {
+    delete SESSION_RECONNECTING.pushName;
+  }
+});
+
 // The status filter shows the option picked; its name says what it filters as well, keeping the shown words.
 test('the status filter is named for what it filters and for the status it shows', async () => {
   const { screen, fireEvent } = rtl;
