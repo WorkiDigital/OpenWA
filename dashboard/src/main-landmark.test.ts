@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import ts from 'typescript';
 
-// Layout.tsx wraps every route in the page's one <main>. A second <main> inside a page nests landmarks,
+// Layout.tsx wraps the authenticated dashboard routes in the page's one <main>.
+// The public pairing page is rendered independently, before the layout. A second <main> inside a dashboard page nests landmarks,
 // which the HTML content model does not allow and which gives assistive technology two main regions
 // to jump to, the outer one around the whole page.
 
@@ -31,11 +32,13 @@ function mainElements(full: string): number {
   return count;
 }
 
-test('only the layout renders a main element', () => {
+test('the layout and standalone public pairing have one main each, with no nested route mains', () => {
   const withMain = Object.fromEntries(
     tsxFiles(SRC)
       .map(full => [full.slice(SRC.length + 1), mainElements(full)] as const)
       .filter(([, count]) => count > 0),
   );
-  assert.deepEqual(withMain, { 'components/Layout.tsx': 1 });
+  assert.deepEqual(withMain, { 'components/Layout.tsx': 1, 'pages/SharedPairing.tsx': 1 });
+  const app = readFileSync(join(SRC, 'App.tsx'), 'utf8');
+  assert.match(app, /if \(window\.location\.pathname === '\/connect-whatsapp'\) return <SharedPairing \/>/);
 });

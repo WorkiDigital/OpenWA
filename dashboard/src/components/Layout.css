@@ -702,3 +702,9 @@
   top: calc(var(--operation-header-height) + 1.5rem);
   max-height: calc(100dvh - var(--operation-header-height) - 3rem);
 }
+
+@media (forced-colors: active) {
+  .desktop .nav-item.active {
+    border: 3px solid CanvasText;
+  }
+}

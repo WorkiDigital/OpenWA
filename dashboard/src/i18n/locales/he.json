@@ -455,7 +455,7 @@
       "byType": "הודעות לפי סוג",
       "connectionHealth": "מצב החיבורים",
       "notConnected": "לא מחוברות",
-      "bySession": "הודעות לפי סשן",
+      "bySession": "הודעות לפי Session",
       "topChats": "צ'אטים מובילים",
       "sent": "נשלחו",
       "received": "התקבלו",
