@@ -69,6 +69,7 @@ async function openPairingDialog() {
     ),
   );
   const card = (await rtl.screen.findByText('new-device')).closest('.session-card') as HTMLElement;
+  rtl.fireEvent.click(rtl.within(card).getByRole('button', { name: /^Actions for / }));
   rtl.fireEvent.click(rtl.within(card).getByRole('button', { name: 'Show QR' }));
   // The dialog fetches the QR when it opens; let that answer land before driving the tabs.
   await rtl.screen.findByAltText('QR Code');

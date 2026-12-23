@@ -466,6 +466,26 @@
     "authenticating": "Autenticando..."
   },
   "sessions": {
+    "share": {
+      "actions": "Ações de {{name}}",
+      "action": "Compartilhar link de conexão",
+      "title": "Conectar WhatsApp",
+      "createOption": "Preparar um link de conexão compartilhável",
+      "generate": "Gerar link",
+      "revoke": "Revogar link",
+      "hint": "Quem tiver este link poderá escanear o QR Code desta instância durante 15 minutos. Ele expira após a conexão e não dá acesso ao painel. Gerar outro link cancela o anterior. Compartilhe somente com a pessoa autorizada.",
+      "link": "Link temporário",
+      "copy": "Copiar link",
+      "copied": "Copiado",
+      "copyError": "Selecione e copie o link manualmente.",
+      "startRequired": "Inicie a instância antes de gerar o link.",
+      "connected": "WhatsApp conectado com sucesso! Você já pode fechar esta página.",
+      "invalid": "Este link é inválido ou expirou. Solicite um novo link.",
+      "retry": "Conexão temporariamente indisponível. Tentando novamente…",
+      "stepOne": "Abra o WhatsApp no celular.",
+      "stepTwo": "Acesse Aparelhos conectados e toque em Conectar um aparelho.",
+      "stepThree": "Escaneie o QR Code exibido aqui."
+    },
     "title": "Sessões",
     "subtitle": "Gerencie suas sessões do WhatsApp e conexões por código QR",
     "feedDisconnected": "Atualizações em tempo real desconectadas",

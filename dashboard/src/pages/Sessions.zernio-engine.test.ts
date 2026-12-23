@@ -105,9 +105,12 @@ test('a zernio session with a registered webhook shows its URL; an ordinary sess
   const zernioCard = (await screen.findByText('official-number')).closest('.session-card')!;
   const defaultCard = (await screen.findByText('unofficial-number')).closest('.session-card')!;
 
-  assert.ok(
-    rtl.within(zernioCard as HTMLElement).getByText('https://api.example.com/api/zernio-webhook/sess-zernio'),
-  );
+  assert.equal(rtl.within(zernioCard as HTMLElement).queryByText(/zernio-webhook/), null);
+  rtl.fireEvent.click(rtl.within(zernioCard as HTMLElement).getByRole('button', { name: /^Actions for / }));
+  rtl.fireEvent.click(rtl.within(zernioCard as HTMLElement).getByRole('button', { name: 'View' }));
+  const dialog = await screen.findByRole('dialog');
+  assert.ok(rtl.within(dialog).getByText('https://api.example.com/api/zernio-webhook/sess-zernio'));
+
   assert.equal(rtl.within(defaultCard as HTMLElement).queryByText(/zernio-webhook/), null);
 });
 

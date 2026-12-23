@@ -482,6 +482,26 @@
     "authenticating": "جارٍ المصادقة..."
   },
   "sessions": {
+    "share": {
+      "actions": "Actions for {{name}}",
+      "action": "Share connection link",
+      "title": "Connect WhatsApp",
+      "createOption": "Prepare a shareable connection link",
+      "generate": "Generate link",
+      "revoke": "Revoke link",
+      "hint": "Anyone with this link can scan the QR for this instance for 15 minutes. It expires after linking and has no dashboard access. Generating a new link cancels the previous one. Keep it private.",
+      "link": "Temporary link",
+      "copy": "Copy link",
+      "copied": "Copied",
+      "copyError": "Select and copy the link manually.",
+      "startRequired": "Start this session before creating a link.",
+      "connected": "WhatsApp connected successfully! You may close this page.",
+      "invalid": "This connection link is invalid or expired. Ask the sender for a new one.",
+      "retry": "Connection temporarily unavailable. Retrying…",
+      "stepOne": "Open WhatsApp on your phone.",
+      "stepTwo": "Go to Linked devices and choose Link a device.",
+      "stepThree": "Scan the QR code displayed here."
+    },
     "title": "الجلسات",
     "subtitle": "إدارة جلسات واتساب واتصالات رمز QR",
     "feedDisconnected": "انقطعت التحديثات المباشرة",

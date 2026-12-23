@@ -24,6 +24,7 @@ import {
 } from './utils/authLifecycle';
 import { canAccessDashboardPage, type DashboardPagePath } from './utils/dashboardAccess';
 import './App.css';
+import { SharedPairing } from './pages/SharedPairing';
 
 const Login = lazy(() => import('./pages/Login').then(m => ({ default: m.Login })));
 const Dashboard = lazy(() => import('./pages/Dashboard').then(m => ({ default: m.Dashboard })));
@@ -291,6 +292,7 @@ function AppContent() {
 }
 
 function App() {
+  if (window.location.pathname === '/connect-whatsapp') return <SharedPairing />;
   return (
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
