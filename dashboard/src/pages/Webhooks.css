@@ -265,9 +265,9 @@
 }
 
 .webhooks-page .modal-body .event-tag.selected {
-  background: var(--primary);
-  color: #0f172a;
-  border-color: var(--primary);
+  background: var(--action);
+  color: var(--action-text);
+  border-color: var(--action);
 }
 
 .webhooks-page .modal-body .event-tag .tag-check-icon {
@@ -291,9 +291,9 @@
 
 [data-theme='dark'] .webhooks-page .modal-body .event-tag.selected,
 :root:not([data-theme='light']) .webhooks-page .modal-body .event-tag.selected {
-  background: var(--primary);
-  color: #0f172a;
-  border-color: var(--primary);
+  background: var(--action);
+  color: var(--action-text);
+  border-color: var(--action);
 }
 
 .webhooks-page .filter-badge {

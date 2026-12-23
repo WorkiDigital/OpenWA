@@ -15,6 +15,7 @@ let rtl: typeof import('@testing-library/react');
 let DashboardCharts: (typeof import('./DashboardCharts.tsx'))['DashboardCharts'];
 let queryClient: QueryClient | undefined;
 let byType: Record<string, number> = {};
+let bySession: Array<{ sessionId: string; name: string; sent: number; received: number }> = [];
 
 before(async () => {
   const { installJsdomGlobals } = await import('../test-helpers/jsdom.ts');
@@ -31,7 +32,8 @@ before(async () => {
     unobserve(): void {}
     disconnect(): void {}
   };
-  globalThis.fetch = (() => Promise.resolve(jsonResponse({ timeSeries: [], byType, topChats: [] }))) as typeof fetch;
+  globalThis.fetch = (() =>
+    Promise.resolve(jsonResponse({ timeSeries: [], byType, bySession, topChats: [] }))) as typeof fetch;
   const { i18nReady } = await import('../i18n/index.ts');
   await i18nReady;
   rtl = await import('@testing-library/react');
@@ -74,4 +76,22 @@ test('every message type gets a slice color no other type uses', async () => {
     assert.equal(fills.length, types.length);
     assert.equal(new Set(fills).size, types.length, `shared colors: ${fills.join(', ')}`);
   });
+});
+
+test('the session ranking orders real sent and received totals', async () => {
+  byType = {};
+  bySession = [
+    { sessionId: 'a', name: 'Atendimento', sent: 2, received: 3 },
+    { sessionId: 'b', name: 'Comercial', sent: 8, received: 4 },
+  ];
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { container } = rtl.render(
+    createElement(QueryClientProvider, { client: queryClient }, createElement(DashboardCharts)),
+  );
+  await rtl.screen.findByText('Messages by session');
+  assert.deepEqual(
+    Array.from(container.querySelectorAll('.ranking-label')).map(row => row.textContent),
+    ['Comercial12', 'Atendimento5'],
+  );
+  bySession = [];
 });

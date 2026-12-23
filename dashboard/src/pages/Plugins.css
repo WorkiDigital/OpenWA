@@ -390,7 +390,7 @@
   background-color: var(--bg-white);
   box-shadow:
     0 0 0 1px var(--focus-ring),
-    0 0 0 3px rgba(37, 211, 102, 0.1);
+    0 0 0 3px rgba(58, 102, 233, 0.1);
 }
 
 /* Nested object — a bordered group of sub-fields. */
@@ -978,8 +978,8 @@
 /* Active tab: a clear primary treatment that reads at a glance — flat, no lift or glow. */
 .plugins-page .install-tab.active,
 .plugins-page .config-modal .modal-tab.active {
-  background: var(--primary);
-  color: #0f172a;
+  background: var(--action);
+  color: var(--action-text);
 }
 
 /* Keep the inactive tabs legible against the pill's light track and give them a hover affordance so
@@ -1085,7 +1085,7 @@
   border-color: var(--focus-ring);
   box-shadow:
     0 0 0 1px var(--focus-ring),
-    0 0 0 3px rgba(37, 211, 102, 0.1);
+    0 0 0 3px rgba(58, 102, 233, 0.1);
 }
 
 .plugins-page .sessions-override-actions {

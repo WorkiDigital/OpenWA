@@ -78,7 +78,7 @@
 .message-tester .form-group select:focus {
   box-shadow:
     0 0 0 1px var(--focus-ring),
-    0 0 0 3px rgba(37, 211, 102, 0.1);
+    0 0 0 3px rgba(58, 102, 233, 0.1);
 }
 
 .message-tester .form-group textarea {
@@ -118,8 +118,8 @@
 }
 
 .message-tester .toggle-group button.active {
-  background: var(--primary);
-  color: #0f172a;
+  background: var(--action);
+  color: var(--action-text);
 }
 
 .message-tester .send-btn {
@@ -131,8 +131,8 @@
   padding: 0.875rem 1.5rem;
   font-size: 1rem;
   font-weight: 600;
-  color: #0f172a;
-  background: var(--primary);
+  color: var(--action-text);
+  background: var(--action);
   border: none;
   border-radius: var(--radius);
   cursor: pointer;
@@ -140,7 +140,7 @@
 }
 
 .message-tester .send-btn:hover:not(:disabled) {
-  background: var(--primary-hover);
+  background: var(--action-hover);
 }
 
 .message-tester .send-btn:disabled {

@@ -2,8 +2,6 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ResponsiveContainer,
-  AreaChart,
-  Area,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -37,7 +35,7 @@ const tooltipStyles = {
 // repeats here or in the fallback palette, so no known type shares its color, not even with a type
 // that falls back.
 const TYPE_COLORS: Record<string, string> = {
-  text: '#25d366',
+  text: '#4269e4',
   image: '#3b82f6',
   contact: '#a855f7',
   document: '#f59e0b',
@@ -88,7 +86,12 @@ export function DashboardCharts() {
   const topChats = (data?.topChats ?? [])
     .slice(0, 8)
     .map(c => ({ name: c.chatName || shortChat(c.chatId), count: c.messageCount }));
-  const hasData = timeSeries.length > 0 || byType.length > 0 || topChats.length > 0;
+  const bySession = (data?.bySession ?? [])
+    .map(s => ({ name: s.name || s.sessionId, count: s.sent + s.received }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 8);
+  const hasData = timeSeries.length > 0 || byType.length > 0 || topChats.length > 0 || bySession.length > 0;
+  const periodTotal = timeSeries.reduce((sum, point) => sum + point.sent + point.received, 0);
 
   return (
     <section className="dashboard-charts">
@@ -122,40 +125,44 @@ export function DashboardCharts() {
         <div className="charts-grid">
           <div className="chart-card chart-wide">
             <h3>{period === '24h' ? t('dashboard.charts.overTime') : t('dashboard.charts.overTimeUtcDays')}</h3>
+            <div className="chart-total">
+              <strong>{periodTotal.toLocaleString()}</strong>
+              <span>{t('dashboard.charts.messages')}</span>
+            </div>
             <ResponsiveContainer width="100%" height={260}>
-              <AreaChart data={timeSeries} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="gSent" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#25d366" stopOpacity={0.4} />
-                    <stop offset="95%" stopColor="#25d366" stopOpacity={0} />
-                  </linearGradient>
-                  <linearGradient id="gReceived" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.4} />
-                    <stop offset="95%" stopColor="#3b82f6" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                <XAxis dataKey="label" tick={{ fontSize: 12, fill: 'var(--text-secondary)' }} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: 'var(--text-secondary)' }} />
+              <BarChart data={timeSeries} barGap={4} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
+                <CartesianGrid stroke="var(--border)" vertical={false} />
+                <XAxis
+                  dataKey="label"
+                  tickLine={false}
+                  axisLine={false}
+                  tick={{ fontSize: 12, fill: 'var(--text-secondary)' }}
+                />
+                <YAxis
+                  allowDecimals={false}
+                  tickLine={false}
+                  axisLine={false}
+                  tick={{ fontSize: 12, fill: 'var(--text-secondary)' }}
+                />
                 <Tooltip {...tooltipStyles} />
                 <Legend labelStyle={{ color: 'var(--text-secondary)' }} />
-                <Area
-                  type="monotone"
-                  dataKey="sent"
-                  name={t('dashboard.charts.sent')}
-                  stroke="#25d366"
-                  fill="url(#gSent)"
-                  strokeWidth={2}
-                />
-                <Area
-                  type="monotone"
+                <Bar
                   dataKey="received"
                   name={t('dashboard.charts.received')}
-                  stroke="#3b82f6"
-                  fill="url(#gReceived)"
-                  strokeWidth={2}
+                  fill="#3a66e9"
+                  radius={[5, 5, 0, 0]}
+                  maxBarSize={30}
+                  isAnimationActive={false}
                 />
-              </AreaChart>
+                <Bar
+                  dataKey="sent"
+                  name={t('dashboard.charts.sent')}
+                  fill="#a5b5f6"
+                  radius={[5, 5, 0, 0]}
+                  maxBarSize={30}
+                  isAnimationActive={false}
+                />
+              </BarChart>
             </ResponsiveContainer>
           </div>
 
@@ -179,6 +186,26 @@ export function DashboardCharts() {
           </div>
 
           <div className="chart-card">
+            <h3>{t('dashboard.charts.bySession', { defaultValue: 'Messages by session' })}</h3>
+            {bySession.length === 0 ? (
+              <div className="charts-empty small">{t('dashboard.charts.empty')}</div>
+            ) : (
+              <div className="session-ranking">
+                {bySession.map((item, index) => (
+                  <div key={index} className="ranking-row">
+                    <div className="ranking-label">
+                      <span title={item.name}>{item.name}</span>
+                      <strong>{item.count.toLocaleString()}</strong>
+                    </div>
+                    <div className="ranking-track">
+                      <div style={{ width: `${bySession[0].count ? (item.count / bySession[0].count) * 100 : 0}%` }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="chart-card chart-wide">
             <h3>{t('dashboard.charts.topChats')}</h3>
             {topChats.length === 0 ? (
               <div className="charts-empty small">{t('dashboard.charts.empty')}</div>
@@ -197,7 +224,7 @@ export function DashboardCharts() {
                     tickFormatter={(label: string) => isolate(shortenLabel(String(label)))}
                   />
                   <Tooltip {...tooltipStyles} />
-                  <Bar dataKey="count" name={t('dashboard.charts.messages')} fill="#25d366" radius={[0, 4, 4, 0]} />
+                  <Bar dataKey="count" name={t('dashboard.charts.messages')} fill="#5e82e7" radius={[0, 4, 4, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             )}

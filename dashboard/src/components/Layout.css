@@ -551,3 +551,154 @@
     border: 3px solid CanvasText;
   }
 }
+
+/* Worki operation shell: a full-width horizontal navigation on desktop. Keep
+   the accessible mobile drawer, permissions, theme and locale controls intact. */
+.operations-brand-mark {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 9px;
+  color: #fff;
+  background: #315bd9;
+}
+.layout.desktop {
+  flex-direction: column;
+  --operation-header-height: 112px;
+}
+.desktop .sidebar,
+.desktop .sidebar.collapsed {
+  position: sticky;
+  top: 0;
+  width: 100%;
+  height: var(--operation-header-height);
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: 58px 54px;
+  grid-template-areas: 'brand tools' 'navigation navigation';
+  background: #15243c;
+  border: none;
+  color: #dbe5f6;
+  padding-inline: 1.5rem;
+  transition: none;
+  --focus-ring: #b7c9ff;
+}
+.desktop .sidebar-header,
+.desktop .sidebar.collapsed .sidebar-header {
+  grid-area: brand;
+  min-height: 0;
+  flex-direction: row;
+  justify-content: flex-start;
+  padding: 0;
+  gap: 10px;
+}
+.desktop .sidebar-brand {
+  min-width: 0;
+}
+.desktop .brand-name {
+  color: #fff;
+  font-size: 1.18rem;
+}
+.desktop .brand-version {
+  color: #b0c3e2;
+}
+.desktop .brand-update {
+  background: #304d85;
+  color: #fff;
+}
+.desktop .collapse-toggle {
+  color: #d7e2f5;
+  margin-inline-start: 0.35rem;
+}
+.desktop .collapse-toggle:hover {
+  background: #2c4165;
+  color: #fff;
+}
+.desktop .sidebar-footer,
+.desktop .sidebar.collapsed .sidebar-footer {
+  grid-area: tools;
+  flex-direction: row;
+  align-items: center;
+  padding: 0;
+  gap: 0.5rem;
+  border: 0;
+}
+.desktop .theme-toggle-btn,
+.desktop .logout-btn {
+  color: #dbe5f6;
+  border-color: #405472;
+  padding: 0.43rem 0.7rem;
+  gap: 0.45rem;
+  font-size: 0.78rem;
+}
+.desktop .theme-toggle-btn:hover,
+.desktop .logout-btn:hover {
+  background: #2d4164;
+  color: #fff;
+}
+.desktop .language-menu-list,
+.desktop .sidebar.collapsed .language-menu-list {
+  top: calc(100% + 0.45rem);
+  bottom: auto;
+  inset-inline-start: auto;
+  inset-inline-end: 0;
+  max-height: calc(100dvh - 5rem);
+  --focus-ring: var(--primary-text);
+}
+.desktop .sidebar-nav,
+.desktop .sidebar.collapsed .sidebar-nav {
+  grid-area: navigation;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.38rem 0.2rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  min-width: 0;
+  border-top: 1px solid #354864;
+  scrollbar-width: thin;
+  scrollbar-color: #6981a9 transparent;
+}
+.desktop .nav-item,
+.desktop .sidebar.collapsed .nav-item {
+  flex-shrink: 0;
+  gap: 0.5rem;
+  padding: 0.57rem 0.75rem;
+  font-size: 0.81rem;
+  color: #d1dcf0;
+  border-radius: 7px;
+  overflow: visible;
+}
+.desktop .nav-item svg {
+  width: 17px;
+  height: 17px;
+}
+.desktop .nav-item:hover {
+  color: #fff;
+  background: #283c5b;
+}
+.desktop .nav-item.active,
+.desktop .nav-item.active svg {
+  background: #304d85;
+  color: #fff;
+}
+.desktop .main-content,
+.desktop .main-content.expanded {
+  margin: 0;
+  width: 100%;
+  min-height: calc(100vh - var(--operation-header-height));
+  min-height: calc(100dvh - var(--operation-header-height));
+  transition: none;
+}
+.desktop .main-content .chats-page {
+  height: calc(100vh - var(--operation-header-height));
+  height: calc(100dvh - var(--operation-header-height));
+}
+
+.desktop .plugins-page .plugins-rail {
+  top: calc(var(--operation-header-height) + 1.5rem);
+  max-height: calc(100dvh - var(--operation-header-height) - 3rem);
+}

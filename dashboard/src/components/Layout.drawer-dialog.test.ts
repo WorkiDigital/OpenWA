@@ -200,6 +200,9 @@ test('a dialog opened during the phone drawer closes the drawer and remains usab
 
 test('a deferred session Start opens a focused pairing dialog over the phone drawer', async () => {
   const container = renderPage(createElement(Sessions));
+  // Session actions now live inside the compact card's ellipsis menu.
+  await rtl.waitFor(() => assert.ok(container.querySelector('.session-menu-trigger')));
+  rtl.fireEvent.click(container.querySelector('.session-menu-trigger')!);
   rtl.fireEvent.click(await rtl.screen.findByRole('button', { name: 'Start' }));
   const menu = container.querySelector<HTMLButtonElement>('.mobile-menu-btn')!;
   menu.focus();

@@ -1,25 +1,21 @@
 :root {
-  --primary: #25d366;
-  /* The brand green as FOREGROUND is 1.98:1 on white, far under the 4.5:1 AA needs for text.
-     It stays the fill colour; anything rendering it as text or an icon uses --primary-text, the same
-     hue darkened until it clears 4.5:1 on the light backgrounds it lands on: 5.28:1 on white, 5.04:1 on
-     --bg-light, and 4.82:1 on --primary-soft (4.63:1 over --bg-light), the tint the active sidebar item
-     uses. On the heaviest green tint a badge paints (18 percent over white) it measures 4.61:1. */
-  --primary-text: #167c3b;
-  /* The keyboard focus ring. WCAG 2.2 SC 1.4.11 asks 3:1 of a focus indicator; the brand fill measures 1.98:1 on white
-     and 1.74:1 on --primary-soft over --bg-light. --primary-text clears it on every surface a ring is drawn on: 5.28:1
-     on white, 5.04:1 on --bg-light and 4.63:1 on --primary-soft over --bg-light. In the dark theme it is the brand
-     green itself, 7.38:1 on --bg-white and 5.15:1 on --primary-soft over it. */
+  --primary: #8ca5ff;
+  --action: #315bd9;
+  --action-hover: #2449bd;
+  --action-text: #ffffff;
+  /* Brand tint is intentionally lighter; the action token supplies a high-contrast blue CTA. */
+  --primary-text: #294cb9;
+  /* Use the darker brand text for visible keyboard focus. */
   --focus-ring: var(--primary-text);
-  --primary-hover: #1da851;
-  --primary-soft: rgba(37, 211, 102, 0.12);
-  --bg-light: #f8fafc;
+  --primary-hover: #7896f1;
+  --primary-soft: rgba(58, 102, 233, 0.12);
+  --bg-light: #f5f7fb;
   --bg-white: #ffffff;
   --bg-card: #ffffff;
-  --text-primary: #0f172a; /* Slate 900 */
+  --text-primary: #15223a; /* Slate 900 */
   --text-secondary: #475569; /* Slate 600 */
-  --text-muted: #64748b; /* Slate 500; 4.76:1 on white, 4.55:1 on --bg-light, 4.35:1 on --primary-soft */
-  --border: #e2e8f0; /* Slate 200 */
+  --text-muted: #5b6e87; /* Slate 500; 4.76:1 on white, 4.55:1 on --bg-light, 4.35:1 on --primary-soft */
+  --border: #e3e8f0; /* Slate 200 */
   /* The border of a text field, select or textarea at rest. --border is the hairline of cards and dividers, 1.23:1 on
      white, too faint to mark where a control ends: WCAG 2.2 SC 1.4.11 asks 3:1 of that boundary. This one is 3.51:1 on
      white, 3.35:1 on --bg-light and 3.13:1 on the chat header and composer strip (#f0f2f5), the surfaces a field is
@@ -36,8 +32,8 @@
   --error-text: #b93232;
   --success-text: #157b3b;
   --warning-text: #935f06;
-  --info: #2563eb; /* Blue 600 — info/permission/log badges + qr-ready pill */
-  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  --info: #2458d2; /* Blue 600 — info/permission/log badges + qr-ready pill */
+  --shadow-sm: 0 1px 3px 0 rgb(21 34 58 / 0.035);
   --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
   --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
   --radius: 10px;
@@ -71,8 +67,8 @@
   --warning-text: var(--warning);
 
   --primary-soft: color-mix(in srgb, var(--primary) 18%, transparent);
-  /* On Slate 800 the brand green already measures 7.38:1, so dark keeps it for text too. */
-  --primary-text: var(--primary);
+  /* The lighter blue tint also works as foreground in dark mode. */
+  --primary-text: #b7c9ff;
   --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.3);
   --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.3), 0 2px 4px -2px rgb(0 0 0 / 0.3);
   --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.4), 0 4px 6px -4px rgb(0 0 0 / 0.4);
@@ -108,9 +104,8 @@
     --success-text: var(--success);
     --warning-text: var(--warning);
     --primary-soft: color-mix(in srgb, var(--primary) 18%, transparent);
-    /* Must be restated here, not inherited: the light value (#167c3b) measures 2.77:1 on Slate 800
-       and would fail worse than the brand green it replaced. On dark the brand green is 7.38:1. */
-    --primary-text: var(--primary);
+    /* Use the lighter blue tint on the dark surfaces. */
+    --primary-text: #b7c9ff;
     --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.3);
     --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.3), 0 2px 4px -2px rgb(0 0 0 / 0.3);
     --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.4), 0 4px 6px -4px rgb(0 0 0 / 0.4);

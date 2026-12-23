@@ -261,9 +261,9 @@
 }
 
 .logs-page .page-numbers button.active {
-  background: var(--primary);
-  border-color: var(--primary);
-  color: #0f172a;
+  background: var(--action);
+  border-color: var(--action);
+  color: var(--action-text);
 }
 
 /* Empty Table State */

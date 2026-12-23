@@ -76,7 +76,7 @@
   border-color: var(--focus-ring);
   box-shadow:
     0 0 0 1px var(--focus-ring),
-    0 0 0 3px rgba(37, 211, 102, 0.1);
+    0 0 0 3px rgba(58, 102, 233, 0.1);
 }
 
 /* The box rings on :focus-within, so the select's own outline would be a second frame around one control. */
@@ -122,7 +122,7 @@
   border-color: var(--focus-ring);
   box-shadow:
     0 0 0 1px var(--focus-ring),
-    0 0 0 3px rgba(37, 211, 102, 0.1);
+    0 0 0 3px rgba(58, 102, 233, 0.1);
 }
 
 .login-container .input-wrapper input.error {
@@ -136,7 +136,7 @@
   outline-offset: 2px;
   box-shadow:
     0 0 0 1px var(--error),
-    0 0 0 3px rgba(37, 211, 102, 0.1);
+    0 0 0 3px rgba(58, 102, 233, 0.1);
 }
 
 .login-container .toggle-visibility {
@@ -167,8 +167,8 @@
   padding: 0.875rem 1.5rem;
   font-size: 1rem;
   font-weight: 600;
-  color: #0f172a;
-  background: var(--primary);
+  color: var(--action-text);
+  background: var(--action);
   border: none;
   border-radius: var(--radius);
   cursor: pointer;
@@ -176,7 +176,7 @@
 }
 
 .login-container .connect-btn:hover:not(:disabled) {
-  background: var(--primary-hover);
+  background: var(--action-hover);
 }
 
 .login-container .connect-btn:disabled {

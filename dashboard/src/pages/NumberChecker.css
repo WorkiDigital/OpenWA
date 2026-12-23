@@ -51,8 +51,8 @@
 .number-checker .nc-alert-action {
   padding: 0.5rem 1rem;
   border-radius: 6px;
-  background: var(--primary);
-  color: #0f172a;
+  background: var(--action);
+  color: var(--action-text);
   border: none;
   font-size: 0.875rem;
   font-weight: 600;
@@ -64,7 +64,7 @@
 }
 
 .number-checker .nc-alert-action:hover {
-  background: var(--primary-hover);
+  background: var(--action-hover);
 }
 
 .number-checker /* Tabs */
@@ -229,12 +229,12 @@
 }
 
 .number-checker .nc-btn-primary {
-  background: var(--primary);
-  color: #0f172a;
+  background: var(--action);
+  color: var(--action-text);
 }
 
 .number-checker .nc-btn-primary:hover:not(:disabled) {
-  background: var(--primary-hover);
+  background: var(--action-hover);
 }
 
 .number-checker .nc-btn-secondary {
@@ -540,9 +540,9 @@
 }
 
 .number-checker .nc-filter-btn.active {
-  background: var(--primary);
-  color: #0f172a;
-  border-color: var(--primary);
+  background: var(--action);
+  color: var(--action-text);
+  border-color: var(--action);
 }
 
 .number-checker /* Number Formatting Rules & Previews */
