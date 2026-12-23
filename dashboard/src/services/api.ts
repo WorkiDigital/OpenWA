@@ -1053,7 +1053,13 @@ export const sessionApi = {
         name,
         ...(options?.proxyUrl ? { proxyUrl: options.proxyUrl } : {}),
         ...(options?.engine === 'zernio'
-          ? { config: { engine: 'zernio', zernioAccountId: options.zernioAccountId, zernioApiKey: options.zernioApiKey } }
+          ? {
+              config: {
+                engine: 'zernio',
+                zernioAccountId: options.zernioAccountId,
+                zernioApiKey: options.zernioApiKey,
+              },
+            }
           : {}),
       }),
     }),
@@ -1075,10 +1081,16 @@ export const sessionApi = {
   stop: (id: string) => request<Session>(`/sessions/${enc(id)}/stop`, { method: 'POST' }),
   logout: (id: string) => request<Session>(`/sessions/${enc(id)}/logout`, { method: 'POST' }),
   syncZernioHistory: (id: string) =>
-    request<{ conversations: number; messages: number; truncated: boolean }>(`/sessions/${enc(id)}/zernio/sync-history`, {
-      method: 'POST',
-    }),
+    request<{ conversations: number; messages: number; truncated: boolean }>(
+      `/sessions/${enc(id)}/zernio/sync-history`,
+      {
+        method: 'POST',
+      },
+    ),
   forceKill: (id: string) => request<Session>(`/sessions/${enc(id)}/force-kill`, { method: 'POST' }),
+  createPairingLink: (id: string) =>
+    request<{ token: string; expiresAt: string }>(`/sessions/${enc(id)}/pairing-link`, { method: 'POST' }),
+  revokePairingLink: (id: string) => request<void>(`/sessions/${enc(id)}/pairing-link`, { method: 'DELETE' }),
   getQR: (id: string) => request<{ qrCode: string; status: string }>(`/sessions/${enc(id)}/qr`),
   requestPairingCode: (id: string, phoneNumber: string) =>
     request<{ pairingCode: string; status: string }>(`/sessions/${enc(id)}/pairing-code`, {

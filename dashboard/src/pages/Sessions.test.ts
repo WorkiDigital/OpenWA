@@ -260,6 +260,11 @@ function installFetchStub(): void {
       );
     }
 
+    if (method === 'POST' && path === '/api/sessions/sess-qr-1/pairing-link') {
+      return Promise.resolve(
+        jsonResponse({ token: 'a'.repeat(43), expiresAt: new Date(Date.now() + 900000).toISOString() }, 201),
+      );
+    }
     const sessionIdMatch = path.match(/^\/api\/sessions\/([^/]+)$/);
     if (method === 'GET' && sessionIdMatch) {
       const found = SESSIONS.find(s => s.id === sessionIdMatch[1]);
@@ -421,6 +426,12 @@ function renderSessions(): { container: HTMLElement } {
   );
 }
 
+function withinActions(card: HTMLElement) {
+  const trigger = rtl.within(card).getByRole('button', { name: /^Actions for / });
+  if (trigger.getAttribute('aria-expanded') !== 'true') rtl.fireEvent.click(trigger);
+  return rtl.within(card);
+}
+
 // ── Smoke tests ──────────────────────────────────────────────────────────────
 
 test('the session list renders, and action buttons gate on engineLoaded rather than status', async () => {
@@ -435,14 +446,29 @@ test('the session list renders, and action buttons gate on engineLoaded rather t
   // Start) but engineLoaded: true — the card must offer Stop/Unlink/Kill Stuck instead, and never
   // Start, proving the gate reads engineLoaded rather than inferring it from status.
   const staleCard = screen.getByText('stale-engine').closest('.session-card') as HTMLElement;
-  within(staleCard).getByRole('button', { name: 'Stop' });
-  within(staleCard).getByRole('button', { name: 'Unlink' });
-  within(staleCard).getByRole('button', { name: 'Kill Stuck' });
-  assert.equal(within(staleCard).queryByRole('button', { name: 'Start' }) === null, true);
+  assert.equal(within(staleCard).queryByRole('button', { name: 'Stop' }), null);
+  withinActions(staleCard).getByRole('button', { name: 'Stop' });
+  withinActions(staleCard).getByRole('button', { name: 'Unlink' });
+  withinActions(staleCard).getByRole('button', { name: 'Kill Stuck' });
+  assert.equal(withinActions(staleCard).queryByRole('button', { name: 'Start' }) === null, true);
 
   const qrCard = screen.getByText('new-device').closest('.session-card') as HTMLElement;
-  within(qrCard).getByRole('button', { name: 'Show QR' });
-  within(qrCard).getByRole('button', { name: 'Proxy' });
+  withinActions(qrCard).getByRole('button', { name: 'Show QR' });
+  withinActions(qrCard).getByRole('button', { name: 'Proxy' });
+});
+
+test('connection sharing generates a URL only after explicit action in the menu', async () => {
+  const { screen, fireEvent, within } = rtl;
+  resetFetchCalls();
+  renderSessions();
+  const card = (await screen.findByText('new-device')).closest('.session-card') as HTMLElement;
+  assert.equal(within(card).queryByRole('button', { name: 'Share connection link' }), null);
+  fireEvent.click(withinActions(card).getByRole('button', { name: 'Share connection link' }));
+  const dialog = screen.getByRole('dialog');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Generate link' }));
+  const input = (await within(dialog).findByLabelText('Temporary link')) as HTMLInputElement;
+  assert.match(input.value, /\/connect-whatsapp#sess-qr-1\.[a-z]{43}$/);
+  assert.ok(fetchCalls.some(call => call.method === 'POST' && call.path === '/api/sessions/sess-qr-1/pairing-link'));
 });
 
 // The status filter shows the option picked; its name says what it filters as well, keeping the shown words.
@@ -476,7 +502,7 @@ test('a linked session that is reconnecting keeps its identity rows, not the pai
   within(card).getByText('15550002222');
 });
 
-test('a never-linked session still gets the pairing placeholder', async () => {
+test('a never-linked session shows pairing status and actions', async () => {
   const { screen, within } = rtl;
   resetFetchCalls();
   renderSessions();
@@ -484,8 +510,8 @@ test('a never-linked session still gets the pairing placeholder', async () => {
   // Same status family, no bound phone: this one really is waiting to be paired.
   await screen.findByText('new-device');
   const card = screen.getByText('new-device').closest('.session-card') as HTMLElement;
-  assert.ok(card.querySelector('.qr-placeholder'));
-  within(card).getByRole('button', { name: 'Show QR' });
+  assert.ok(card.querySelector('.status-pill'));
+  withinActions(card).getByRole('button', { name: 'Show QR' });
 });
 
 test('creating a session issues POST /api/sessions with the entered name', async () => {
@@ -677,7 +703,7 @@ test('opening the proxy modal fetches GET /api/sessions/:id/proxy', async () => 
 
   await screen.findByText('new-device');
   const qrCard = screen.getByText('new-device').closest('.session-card') as HTMLElement;
-  fireEvent.click(within(qrCard).getByRole('button', { name: 'Proxy' }));
+  fireEvent.click(withinActions(qrCard).getByRole('button', { name: 'Proxy' }));
 
   await screen.findByRole('dialog');
   await waitFor(() => {
@@ -692,7 +718,7 @@ test('saving proxy settings issues PATCH /api/sessions/:id/proxy', async () => {
 
   await screen.findByText('new-device');
   const qrCard = screen.getByText('new-device').closest('.session-card') as HTMLElement;
-  fireEvent.click(within(qrCard).getByRole('button', { name: 'Proxy' }));
+  fireEvent.click(withinActions(qrCard).getByRole('button', { name: 'Proxy' }));
 
   const dialog = await screen.findByRole('dialog');
   const toggle = within(dialog).getByRole('checkbox');
@@ -727,7 +753,7 @@ test('an operator key is not offered proxy controls and never fires GET /proxy',
     await waitFor(() => assert.equal(screen.queryByRole('dialog') === null, true));
 
     const qrCard = screen.getByText('new-device').closest('.session-card') as HTMLElement;
-    assert.equal(within(qrCard).queryByRole('button', { name: 'Proxy' }) === null, true);
+    assert.equal(withinActions(qrCard).queryByRole('button', { name: 'Proxy' }) === null, true);
     assert.equal(findFetchCall('GET', '/api/sessions/sess-qr-1/proxy'), undefined);
   } finally {
     window.sessionStorage.setItem('openwa_user_role', 'admin');
@@ -745,7 +771,7 @@ test('a session-scoped admin key is offered neither New Session nor Proxy and ne
     assert.equal(screen.queryByRole('button', { name: 'New Session' }) === null, true);
 
     const qrCard = screen.getByText('new-device').closest('.session-card') as HTMLElement;
-    assert.equal(within(qrCard).queryByRole('button', { name: 'Proxy' }) === null, true);
+    assert.equal(withinActions(qrCard).queryByRole('button', { name: 'Proxy' }) === null, true);
     assert.equal(findFetchCall('GET', '/api/sessions/sess-qr-1/proxy'), undefined);
   } finally {
     window.sessionStorage.removeItem('openwa_key_scoped');
@@ -759,7 +785,7 @@ test('a typed pairing phone number survives toggling to the QR tab and back', as
 
   await screen.findByText('new-device');
   const qrCard = screen.getByText('new-device').closest('.session-card') as HTMLElement;
-  fireEvent.click(within(qrCard).getByRole('button', { name: 'Show QR' }));
+  fireEvent.click(withinActions(qrCard).getByRole('button', { name: 'Show QR' }));
 
   // Wait for the eager GET .../qr fetch triggered by opening the modal to settle before driving
   // tab interactions, so its async setQrData doesn't land in the middle of the sequence below.
@@ -788,7 +814,7 @@ test('a pairing phone number typed in native-script or full-width digits is kept
 
   await screen.findByText('new-device');
   const qrCard = screen.getByText('new-device').closest('.session-card') as HTMLElement;
-  fireEvent.click(within(qrCard).getByRole('button', { name: 'Show QR' }));
+  fireEvent.click(withinActions(qrCard).getByRole('button', { name: 'Show QR' }));
   await screen.findByAltText('QR Code');
   fireEvent.click(screen.getByRole('tab', { name: 'Link with Phone Number' }));
   const phoneInput = screen.getByLabelText('Phone Number') as HTMLInputElement;
@@ -809,7 +835,7 @@ test('the pairing phone field leaves a composition in progress alone and reads i
 
   await screen.findByText('new-device');
   const qrCard = screen.getByText('new-device').closest('.session-card') as HTMLElement;
-  fireEvent.click(within(qrCard).getByRole('button', { name: 'Show QR' }));
+  fireEvent.click(withinActions(qrCard).getByRole('button', { name: 'Show QR' }));
   await screen.findByAltText('QR Code');
   fireEvent.click(screen.getByRole('tab', { name: 'Link with Phone Number' }));
   const phoneInput = screen.getByLabelText('Phone Number') as HTMLInputElement;
@@ -835,7 +861,7 @@ async function openPairingPhoneField() {
   renderSessions();
   await screen.findByText('new-device');
   const qrCard = screen.getByText('new-device').closest('.session-card') as HTMLElement;
-  fireEvent.click(within(qrCard).getByRole('button', { name: 'Show QR' }));
+  fireEvent.click(withinActions(qrCard).getByRole('button', { name: 'Show QR' }));
   await screen.findByAltText('QR Code');
   fireEvent.click(screen.getByRole('tab', { name: 'Link with Phone Number' }));
   return {
@@ -985,7 +1011,7 @@ test('the phone pairing tab warns that a code can unlink an existing session', a
 
   await screen.findByText('new-device');
   const qrCard = screen.getByText('new-device').closest('.session-card') as HTMLElement;
-  fireEvent.click(within(qrCard).getByRole('button', { name: 'Show QR' }));
+  fireEvent.click(withinActions(qrCard).getByRole('button', { name: 'Show QR' }));
   await screen.findByAltText('QR Code');
 
   fireEvent.click(screen.getByRole('tab', { name: 'Link with Phone Number' }));
@@ -1003,7 +1029,7 @@ test('stopping a session dismisses its own open QR modal', async () => {
 
   await screen.findByText('new-device');
   const qrCard = screen.getByText('new-device').closest('.session-card') as HTMLElement;
-  fireEvent.click(within(qrCard).getByRole('button', { name: 'Show QR' }));
+  fireEvent.click(withinActions(qrCard).getByRole('button', { name: 'Show QR' }));
 
   // Wait for the eager GET .../qr fetch triggered by opening the modal to settle, same as the
   // toggle-persistence case above, so the assertion below isn't racing that fetch's state update.
@@ -1014,7 +1040,7 @@ test('stopping a session dismisses its own open QR modal', async () => {
   // this same card (see the first test's engineLoaded-gate assertion) — the simplest deterministic
   // trigger for applySessionResponse, which is what calls the pairing hook's dismissQrForSession.
   // A neutered dismisser would leave this modal open, pointed at a session with no engine left.
-  fireEvent.click(within(qrCard).getByRole('button', { name: 'Stop' }));
+  fireEvent.click(withinActions(qrCard).getByRole('button', { name: 'Stop' }));
 
   await waitFor(() => {
     assert.ok(findFetchCall('POST', '/api/sessions/sess-qr-1/stop'), 'expected a POST to the stop endpoint');
@@ -1044,7 +1070,7 @@ test('a QR answer that lands after its modal closed changes nothing', async () =
 
     let release: () => void = () => {};
     qrGate = { sessionId: SESSION_QR.id, until: new Promise<void>(resolve => (release = resolve)) };
-    fireEvent.click(within(card).getByRole('button', { name: 'Show QR' }));
+    fireEvent.click(withinActions(card).getByRole('button', { name: 'Show QR' }));
     await screen.findByRole('dialog');
     closeModal();
     release();
@@ -1053,10 +1079,10 @@ test('a QR answer that lands after its modal closed changes nothing', async () =
     assert.ok(!screen.queryByRole('dialog'), 'a late QR answer reopened the closed modal');
 
     qrGate = { sessionId: SESSION_QR.id, until: new Promise<void>(resolve => (release = resolve)) };
-    fireEvent.click(within(card).getByRole('button', { name: 'Show QR' }));
+    fireEvent.click(withinActions(card).getByRole('button', { name: 'Show QR' }));
     await screen.findByRole('dialog');
     closeModal();
-    fireEvent.click(within(otherCard).getByRole('button', { name: 'Show QR' }));
+    fireEvent.click(withinActions(otherCard).getByRole('button', { name: 'Show QR' }));
     await screen.findByAltText('QR Code');
     release();
     await new Promise(resolve => setTimeout(resolve, 50));
@@ -1084,7 +1110,7 @@ test('a pairing code that lands after its modal closed changes nothing', async (
     for (const reopen of [otherCard, card]) {
       let release: () => void = () => {};
       pairingGate = new Promise<void>(resolve => (release = resolve));
-      fireEvent.click(within(card).getByRole('button', { name: 'Show QR' }));
+      fireEvent.click(withinActions(card).getByRole('button', { name: 'Show QR' }));
       await screen.findByAltText('QR Code');
       fireEvent.click(screen.getByRole('tab', { name: 'Link with Phone Number' }));
       fireEvent.change(screen.getByLabelText('Phone Number'), { target: { value: '919876543210' } });
@@ -1092,7 +1118,7 @@ test('a pairing code that lands after its modal closed changes nothing', async (
       await screen.findByText('Generating pairing code...');
       fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
 
-      fireEvent.click(within(reopen).getByRole('button', { name: 'Show QR' }));
+      fireEvent.click(withinActions(reopen).getByRole('button', { name: 'Show QR' }));
       await screen.findByAltText('QR Code');
       fireEvent.click(screen.getByRole('tab', { name: 'Link with Phone Number' }));
       const dialog = screen.getByRole('dialog');
@@ -1121,7 +1147,7 @@ test('Reconnect on a qr_ready card with no engine loaded starts the session', as
 
     await screen.findByText('orphan-qr');
     const card = screen.getByText('orphan-qr').closest('.session-card') as HTMLElement;
-    fireEvent.click(within(card).getByRole('button', { name: 'Reconnect' }));
+    fireEvent.click(withinActions(card).getByRole('button', { name: 'Reconnect' }));
 
     await waitFor(() => {
       assert.ok(findFetchCall('POST', '/api/sessions/sess-orphan-1/start'), 'expected a POST to the start endpoint');
@@ -1140,7 +1166,7 @@ test('a start that answers with its engine up opens the QR modal', async () => {
     renderSessions();
 
     const card = (await screen.findByText('started')).closest('.session-card') as HTMLElement;
-    fireEvent.click(within(card).getByRole('button', { name: 'Start' }));
+    fireEvent.click(withinActions(card).getByRole('button', { name: 'Start' }));
 
     await screen.findByRole('dialog');
   } finally {
@@ -1163,7 +1189,7 @@ test('a start whose re-read shows the session ready opens no QR modal', async ()
     renderSessions();
 
     const card = (await screen.findByText('already-linked')).closest('.session-card') as HTMLElement;
-    fireEvent.click(within(card).getByRole('button', { name: 'Start' }));
+    fireEvent.click(withinActions(card).getByRole('button', { name: 'Start' }));
     await waitFor(() => assert.ok(findFetchCall('POST', '/api/sessions/sess-ready-1/start')));
     // The re-read lands as this card turning Connected, which is also when the handler has decided
     // about the modal; the Start button is gone by then, so it cannot be the settle signal here.
@@ -1197,7 +1223,7 @@ for (const failed of [false, true]) {
       const card = (await screen.findByText('linked-stopped')).closest('.session-card') as HTMLElement;
       const reads = () => fetchCalls.filter(c => c.method === 'GET' && c.path === '/api/sessions').length;
       const before = reads();
-      fireEvent.click(within(card).getByRole('button', { name: 'Start' }));
+      fireEvent.click(withinActions(card).getByRole('button', { name: 'Start' }));
       // The start's own re-read is what the modal is decided on; let that decision run before looking.
       await waitFor(() => assert.ok(reads() > before));
       await act(() => new Promise(resolve => setTimeout(resolve, 50)));
@@ -1223,7 +1249,7 @@ test('a start whose re-read shows no engine opens no QR modal', async () => {
     renderSessions();
 
     const card = (await screen.findByText('retired')).closest('.session-card') as HTMLElement;
-    const startButton = (): HTMLButtonElement => within(card).getByRole('button', { name: 'Start' });
+    const startButton = (): HTMLButtonElement => withinActions(card).getByRole('button', { name: 'Start' });
     fireEvent.click(startButton());
     // The button is released in the same update that would open the modal, so once it is enabled again
     // the handler has finished and the modal's state is settled.
@@ -1249,7 +1275,7 @@ test('a start whose re-read fails still opens the QR modal', async () => {
 
     const card = (await screen.findByText('unread')).closest('.session-card') as HTMLElement;
     sessionListFailures = 1;
-    fireEvent.click(within(card).getByRole('button', { name: 'Start' }));
+    fireEvent.click(withinActions(card).getByRole('button', { name: 'Start' }));
 
     await screen.findByRole('dialog');
   } finally {
@@ -1269,7 +1295,7 @@ test('a start refused without an engine shows the error instead of a QR modal', 
     renderSessions();
 
     const card = (await screen.findByText('capped')).closest('.session-card') as HTMLElement;
-    fireEvent.click(within(card).getByRole('button', { name: 'Start' }));
+    fireEvent.click(withinActions(card).getByRole('button', { name: 'Start' }));
 
     const alert = await screen.findByRole('alert');
     assert.ok(alert.classList.contains('toast-error'), 'the start failure was not shown as an error toast');
@@ -1299,7 +1325,7 @@ test('a start that errors while its engine is coming up still opens the QR modal
     renderSessions();
 
     const card = (await screen.findByText('slow-start')).closest('.session-card') as HTMLElement;
-    fireEvent.click(within(card).getByRole('button', { name: 'Start' }));
+    fireEvent.click(withinActions(card).getByRole('button', { name: 'Start' }));
 
     await screen.findByRole('dialog');
     assert.ok(!screen.queryByRole('alert'), 'a start still in flight was reported as failed');
@@ -1323,7 +1349,7 @@ test('a failed start reports the gateway answer, not the row lastError', async (
     renderSessions();
 
     const card = (await screen.findByText('no-launch')).closest('.session-card') as HTMLElement;
-    fireEvent.click(within(card).getByRole('button', { name: 'Start' }));
+    fireEvent.click(withinActions(card).getByRole('button', { name: 'Start' }));
 
     const alert = await screen.findByRole('alert');
     within(alert).getByText('WhatsApp Web authentication timed out.');
@@ -1354,8 +1380,9 @@ test('Start and Reconnect stay disabled while that session start is in flight', 
 
     const startCard = (await screen.findByText('pending-start')).closest('.session-card') as HTMLElement;
     const reconnectCard = screen.getByText('pending-reconnect').closest('.session-card') as HTMLElement;
-    const startButton = (): HTMLButtonElement => within(startCard).getByRole('button', { name: 'Start' });
-    const reconnectButton = (): HTMLButtonElement => within(reconnectCard).getByRole('button', { name: 'Reconnect' });
+    const startButton = (): HTMLButtonElement => withinActions(startCard).getByRole('button', { name: 'Start' });
+    const reconnectButton = (): HTMLButtonElement =>
+      withinActions(reconnectCard).getByRole('button', { name: 'Reconnect' });
 
     fireEvent.click(startButton());
     await waitFor(() => assert.ok(startButton().disabled, 'Start stayed clickable during its start'));
@@ -1397,7 +1424,7 @@ test('a failed status push closes that session QR modal', async () => {
   renderSessions();
 
   const card = (await screen.findByText('new-device')).closest('.session-card') as HTMLElement;
-  fireEvent.click(within(card).getByRole('button', { name: 'Show QR' }));
+  fireEvent.click(withinActions(card).getByRole('button', { name: 'Show QR' }));
   await screen.findByAltText('QR Code');
 
   pushSessionStatus(SESSION_STALE_ENGINE.id, 'failed');
@@ -1464,7 +1491,7 @@ test('a disconnected push closes the QR modal once the re-read shows no engine',
     renderSessions();
 
     const card = (await screen.findByText('dropped')).closest('.session-card') as HTMLElement;
-    fireEvent.click(within(card).getByRole('button', { name: 'Show QR' }));
+    fireEvent.click(withinActions(card).getByRole('button', { name: 'Show QR' }));
     await screen.findByAltText('QR Code');
 
     Object.assign(row, { status: 'disconnected', engineLoaded: false });
@@ -1489,7 +1516,7 @@ test('a QR pushed while the disconnect re-read is in flight keeps the modal open
     renderSessions();
 
     const card = (await screen.findByText('raced')).closest('.session-card') as HTMLElement;
-    fireEvent.click(within(card).getByRole('button', { name: 'Show QR' }));
+    fireEvent.click(withinActions(card).getByRole('button', { name: 'Show QR' }));
     await screen.findByAltText('QR Code');
 
     // The server answer will say the engine is gone, which is what used to close the modal outright.
@@ -1540,7 +1567,7 @@ test('a disconnected push keeps the QR modal while the engine is still registere
     renderSessions();
 
     const card = (await screen.findByText('backoff')).closest('.session-card') as HTMLElement;
-    fireEvent.click(within(card).getByRole('button', { name: 'Show QR' }));
+    fireEvent.click(withinActions(card).getByRole('button', { name: 'Show QR' }));
     await screen.findByAltText('QR Code');
 
     row.status = 'disconnected';
@@ -1548,7 +1575,7 @@ test('a disconnected push keeps the QR modal while the engine is still registere
 
     // The push drops engineLoaded, so the card offers Start until the re-read restores it and brings Stop
     // back: once Stop is there, the re-read has been applied.
-    await within(card).findByRole('button', { name: 'Stop' });
+    await withinActions(card).findByRole('button', { name: 'Stop' });
     assert.ok(screen.queryByRole('dialog'), 'the QR modal closed while the engine was still registered');
   } finally {
     SESSIONS.pop();
@@ -1568,7 +1595,7 @@ test('a disconnected push blanks the displayed QR code', async () => {
     renderSessions();
 
     const card = (await screen.findByText('blanked')).closest('.session-card') as HTMLElement;
-    fireEvent.click(within(card).getByRole('button', { name: 'Show QR' }));
+    fireEvent.click(withinActions(card).getByRole('button', { name: 'Show QR' }));
     await screen.findByAltText('QR Code');
 
     row.status = 'disconnected';
@@ -1592,7 +1619,7 @@ test('a disconnected push keeps the QR modal when the re-read fails', async () =
     renderSessions();
 
     const card = (await screen.findByText('unknown')).closest('.session-card') as HTMLElement;
-    fireEvent.click(within(card).getByRole('button', { name: 'Show QR' }));
+    fireEvent.click(withinActions(card).getByRole('button', { name: 'Show QR' }));
     await screen.findByAltText('QR Code');
 
     sessionListFailures = 1;
@@ -1625,7 +1652,7 @@ test('a disconnect re-read overtaken by a newer read still closes the QR modal',
   try {
     renderSessions();
     const card = (await screen.findByText('overtaken')).closest('.session-card') as HTMLElement;
-    fireEvent.click(within(card).getByRole('button', { name: 'Show QR' }));
+    fireEvent.click(withinActions(card).getByRole('button', { name: 'Show QR' }));
     await screen.findByAltText('QR Code');
     const reads = () => fetchCalls.filter(c => c.method === 'GET' && c.path === '/api/sessions').length;
 
@@ -1684,7 +1711,7 @@ test('a list read that answers after a newer one does not overwrite it', async (
     await act(() => new Promise<void>(resolve => setTimeout(resolve, 20)));
     assert.ok(within(card).queryByText('Disconnected'), 'an older list read put the session back to ready');
     assert.ok(
-      within(card).queryByRole('button', { name: 'Start' }),
+      withinActions(card).queryByRole('button', { name: 'Start' }),
       'an older list read put the session back to ready',
     );
   } finally {
@@ -1753,13 +1780,13 @@ test('a list read in flight does not undo a create, a stop or a delete', async (
     };
 
     let release = await holdRead();
-    fireEvent.click(within(qrCard).getByRole('button', { name: 'Stop' }));
-    await within(qrCard).findByRole('button', { name: 'Start' });
+    fireEvent.click(withinActions(qrCard).getByRole('button', { name: 'Stop' }));
+    await withinActions(qrCard).findByRole('button', { name: 'Start' });
     Object.assign(SESSION_QR, { status: 'disconnected', engineLoaded: false });
     release();
     await settle();
     assert.ok(
-      within(qrCard).queryByRole('button', { name: 'Start' }),
+      withinActions(qrCard).queryByRole('button', { name: 'Start' }),
       'a read older than the stop put the engine back',
     );
 
@@ -1777,7 +1804,7 @@ test('a list read in flight does not undo a create, a stop or a delete', async (
 
     release = await holdRead();
     const staleCard = screen.getByText('stale-engine').closest('.session-card') as HTMLElement;
-    fireEvent.click(within(staleCard).getByRole('button', { name: 'Delete' }));
+    fireEvent.click(withinActions(staleCard).getByRole('button', { name: 'Delete' }));
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }));
     await waitFor(() => assert.ok(!screen.queryByText('stale-engine')));
     SESSIONS.splice(staleIndex, 1);
@@ -1813,14 +1840,14 @@ test('a list read in flight does not undo a start', async () => {
 
     // The start's own re-read is held too, so the older read answers first.
     gateNextRead();
-    fireEvent.click(within(card).getByRole('button', { name: 'Start' }));
+    fireEvent.click(withinActions(card).getByRole('button', { name: 'Start' }));
     await waitFor(() => assert.equal(reads(), before + 2));
-    assert.ok(!within(card).queryByRole('button', { name: 'Start' }), 'the start answer was not rendered');
+    assert.ok(!withinActions(card).queryByRole('button', { name: 'Start' }), 'the start answer was not rendered');
 
     releases[0]();
     await act(() => new Promise<void>(resolve => setTimeout(resolve, 20)));
     assert.ok(
-      !within(card).queryByRole('button', { name: 'Start' }),
+      !withinActions(card).queryByRole('button', { name: 'Start' }),
       'a read older than the start put the session back to not started',
     );
   } finally {
@@ -1853,7 +1880,7 @@ test('a status push landing right after a create or a delete keeps what it wrote
 
     afterMutation = () => pushSessionStatus(SESSION_RECONNECTING.id, 'qr_ready');
     const staleCard = screen.getByText('stale-engine').closest('.session-card') as HTMLElement;
-    fireEvent.click(within(staleCard).getByRole('button', { name: 'Delete' }));
+    fireEvent.click(withinActions(staleCard).getByRole('button', { name: 'Delete' }));
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }));
     await waitFor(() => assert.ok(findFetchCall('DELETE', `/api/sessions/${SESSION_STALE_ENGINE.id}`)));
     await settle();
@@ -1917,7 +1944,7 @@ test('an open detail modal follows its session status and phone', async () => {
   try {
     renderSessions();
     const card = (await screen.findByText('viewed')).closest('.session-card') as HTMLElement;
-    fireEvent.click(within(card).getByRole('button', { name: 'View' }));
+    fireEvent.click(withinActions(card).getByRole('button', { name: 'View' }));
     const dialog = await screen.findByRole('dialog');
     await within(dialog).findByText('Not connected');
 
@@ -1980,8 +2007,8 @@ test('a session waiting for its QR shows a passkey restriction on the pairing pl
   const { within } = rtl;
   await withQrSessionRestriction(PASSKEY_RESTRICTION, card => {
     // Still the pairing layout: the restriction is added to it, it does not replace it.
-    assert.ok(card.querySelector('.qr-placeholder'));
-    within(card).getByRole('button', { name: 'Show QR' });
+    assert.ok(card.querySelector('.status-pill'));
+    withinActions(card).getByRole('button', { name: 'Show QR' });
     within(card).getByText('Restriction');
     const value = within(card).getByText('Passkey required');
     assert.match(value.getAttribute('title') ?? '', /passkey_prologue_request/);
@@ -1992,7 +2019,7 @@ test('a session waiting for its QR shows a passkey restriction on the pairing pl
 test('a session waiting for its QR shows no restriction row when it has none', async () => {
   const { within } = rtl;
   await withQrSessionRestriction(undefined, card => {
-    assert.ok(card.querySelector('.qr-placeholder'));
+    assert.ok(card.querySelector('.status-pill'));
     assert.equal(within(card).queryByText('Restriction') === null, true);
     return Promise.resolve();
   });
@@ -2001,7 +2028,7 @@ test('a session waiting for its QR shows no restriction row when it has none', a
 test('the QR modal says WhatsApp asked for a passkey, on both tabs', async () => {
   const { screen, fireEvent, within } = rtl;
   await withQrSessionRestriction(PASSKEY_RESTRICTION, async card => {
-    fireEvent.click(within(card).getByRole('button', { name: 'Show QR' }));
+    fireEvent.click(withinActions(card).getByRole('button', { name: 'Show QR' }));
     await screen.findByAltText('QR Code');
 
     const note = screen.getByRole('status');
@@ -2020,7 +2047,7 @@ test('the QR modal carries no passkey note for another restriction or none', asy
   const { screen, fireEvent, within } = rtl;
   for (const restriction of [undefined, { kind: 'reachout_timelock' as const, code: 'BIZ_QUALITY' }]) {
     await withQrSessionRestriction(restriction, async card => {
-      fireEvent.click(within(card).getByRole('button', { name: 'Show QR' }));
+      fireEvent.click(withinActions(card).getByRole('button', { name: 'Show QR' }));
       await screen.findByAltText('QR Code');
       assert.equal(screen.queryByText(/asked for a passkey/) === null, true);
     });
@@ -2116,7 +2143,7 @@ test('with events:read blocked, the QR modal Start opens shows the code once the
     const card = (await screen.findByText('fresh-device')).closest('.session-card') as HTMLElement;
     // The modal's poll is a 5 s interval created when it opens: put it on the fake clock first.
     mock.timers.enable({ apis: ['setInterval'] });
-    fireEvent.click(within(card).getByRole('button', { name: 'Start' }));
+    fireEvent.click(withinActions(card).getByRole('button', { name: 'Start' }));
     await screen.findByText('Generating QR code...');
 
     // The engine has produced its code, and no push tells this key so. The poll's interval is set again whenever the
@@ -2135,7 +2162,7 @@ test('with events:read blocked, the QR modal Start opens shows the code once the
     // The list is read again for the status that moved, so the card offers the code too once the modal is closed.
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     await waitFor(() => assert.equal(screen.queryByRole('dialog') === null, true));
-    const showQr = (await within(card).findByRole('button', { name: 'Show QR' })) as HTMLButtonElement;
+    const showQr = (await withinActions(card).findByRole('button', { name: 'Show QR' })) as HTMLButtonElement;
     assert.equal(showQr.disabled, false);
   } finally {
     SESSIONS.splice(SESSIONS.indexOf(fresh), 1);
@@ -2167,9 +2194,9 @@ test('a key blocked from sessions:pair is offered no Show QR, and Start opens no
     };
     renderSessions();
     const card = (await screen.findByText(fresh.name)).closest('.session-card') as HTMLElement;
-    fireEvent.click(within(card).getByRole('button', { name: 'Start' }));
+    fireEvent.click(withinActions(card).getByRole('button', { name: 'Start' }));
     // The read back is applied in the same pass that decides on the modal.
-    await within(card).findByText('Scan QR code to connect');
+    await within(card).findByText('Scan QR');
     return card;
   };
   try {
@@ -2182,9 +2209,17 @@ test('a key blocked from sessions:pair is offered no Show QR, and Start opens no
     const card = await startAndReadBack();
     // Compared as booleans: a failing assert.equal on a DOM node formats the whole jsdom tree and stalls the runner.
     assert.equal(screen.queryByRole('dialog') === null, true, 'Start opened the QR modal');
-    assert.equal(within(card).queryByRole('button', { name: 'Show QR' }) === null, true, 'the card offers Show QR');
+    assert.equal(
+      withinActions(card).queryByRole('button', { name: 'Show QR' }) === null,
+      true,
+      'the card offers Show QR',
+    );
     const waiting = (await screen.findByText(SESSION_QR.name)).closest('.session-card') as HTMLElement;
-    assert.equal(within(waiting).queryByRole('button', { name: 'Show QR' }) === null, true, 'a waiting card offers it');
+    assert.equal(
+      withinActions(waiting).queryByRole('button', { name: 'Show QR' }) === null,
+      true,
+      'a waiting card offers it',
+    );
   } finally {
     SESSIONS.splice(SESSIONS.indexOf(fresh), 1);
     window.sessionStorage.removeItem('openwa_denied_permissions');
@@ -2199,7 +2234,7 @@ test('a QR read the gateway refuses closes the modal and shows its reason', asyn
   qrRefusal = 'API key carries capability restrictions this release does not recognise';
   renderSessions();
   const card = (await screen.findByText(SESSION_QR.name)).closest('.session-card') as HTMLElement;
-  fireEvent.click(within(card).getByRole('button', { name: 'Show QR' }));
+  fireEvent.click(withinActions(card).getByRole('button', { name: 'Show QR' }));
   await screen.findByText('QR Code Unavailable');
   screen.getByText(qrRefusal);
   await waitFor(() => assert.equal(screen.queryByRole('dialog') === null, true, 'the modal stayed open'));
@@ -2430,8 +2465,8 @@ test('a read-only key gets no Show QR button, since the QR is operator-only', as
     renderSessions();
     const card = (await screen.findByText('new-device')).closest('.session-card') as HTMLElement;
     // The pairing placeholder still renders; only the action that would poll a 403 is gone.
-    assert.ok(card.querySelector('.qr-placeholder'));
-    assert.equal(within(card).queryByRole('button', { name: 'Show QR' }) === null, true);
+    assert.ok(card.querySelector('.status-pill'));
+    assert.equal(withinActions(card).queryByRole('button', { name: 'Show QR' }) === null, true);
   } finally {
     window.sessionStorage.setItem('openwa_user_role', 'admin');
   }
@@ -2442,7 +2477,7 @@ test('a read-only key gets no Show QR button, since the QR is operator-only', as
 async function openDetailFor(name: string): Promise<HTMLInputElement> {
   const { screen, within } = rtl;
   const card = (await screen.findByText(name)).closest('.session-card') as HTMLElement;
-  rtl.fireEvent.click(within(card).getByRole('button', { name: 'View' }));
+  rtl.fireEvent.click(withinActions(card).getByRole('button', { name: 'View' }));
   // The config is fetched when the modal opens, so the toggle only appears once that read lands —
   // findBy, not getBy.
   return (await screen.findByRole('checkbox')) as HTMLInputElement;
@@ -2595,7 +2630,7 @@ test('a proxy save that lands after its modal closed leaves another session prox
   renderSessions();
 
   const firstCard = (await screen.findByText('new-device')).closest('.session-card') as HTMLElement;
-  fireEvent.click(within(firstCard).getByRole('button', { name: 'Proxy' }));
+  fireEvent.click(withinActions(firstCard).getByRole('button', { name: 'Proxy' }));
   let dialog = await screen.findByRole('dialog');
   fireEvent.click(await within(dialog).findByRole('checkbox'));
   fireEvent.change(within(dialog).getByLabelText('Proxy URL'), { target: { value: 'http://proxy.internal:8080' } });
@@ -2605,7 +2640,7 @@ test('a proxy save that lands after its modal closed leaves another session prox
   await waitFor(() => assert.equal(screen.queryByRole('dialog') === null, true));
 
   const secondCard = screen.getByText('stale-engine').closest('.session-card') as HTMLElement;
-  fireEvent.click(within(secondCard).getByRole('button', { name: 'Proxy' }));
+  fireEvent.click(withinActions(secondCard).getByRole('button', { name: 'Proxy' }));
   dialog = await screen.findByRole('dialog');
   await waitFor(() => assert.ok(findFetchCall('GET', '/api/sessions/sess-stale-1/proxy')));
   // Not locked by the first session's save: its form is editable and Save is offered.
@@ -2629,7 +2664,7 @@ test('a failed proxy read offers no Save, so it cannot clear a proxy nobody coul
 
   await screen.findByText('new-device');
   const qrCard = screen.getByText('new-device').closest('.session-card') as HTMLElement;
-  fireEvent.click(within(qrCard).getByRole('button', { name: 'Proxy' }));
+  fireEvent.click(withinActions(qrCard).getByRole('button', { name: 'Proxy' }));
 
   const dialog = await screen.findByRole('dialog');
   await waitFor(() => assert.ok(findFetchCall('GET', '/api/sessions/sess-qr-1/proxy')));
@@ -2649,7 +2684,7 @@ test('saving without retyping the URL leaves the stored proxy and its credential
 
   await screen.findByText('new-device');
   const qrCard = screen.getByText('new-device').closest('.session-card') as HTMLElement;
-  fireEvent.click(within(qrCard).getByRole('button', { name: 'Proxy' }));
+  fireEvent.click(withinActions(qrCard).getByRole('button', { name: 'Proxy' }));
 
   const dialog = await screen.findByRole('dialog');
   await waitFor(() => assert.ok(findFetchCall('GET', '/api/sessions/sess-qr-1/proxy')));
@@ -2671,7 +2706,7 @@ test('a failed stop is reported instead of only logged', async () => {
   renderSessions();
 
   const card = (await screen.findByText('new-device')).closest('.session-card') as HTMLElement;
-  fireEvent.click(within(card).getByRole('button', { name: 'Stop' }));
+  fireEvent.click(withinActions(card).getByRole('button', { name: 'Stop' }));
 
   const alert = await screen.findByRole('alert');
   assert.ok(alert.classList.contains('toast-error'), 'the stop failure was not shown as an error toast');
@@ -2700,7 +2735,7 @@ for (const [label, body, shown] of [
     renderSessions();
 
     const card = (await screen.findByText('stale-engine')).closest('.session-card') as HTMLElement;
-    fireEvent.click(within(card).getByRole('button', { name: 'Kill Stuck' }));
+    fireEvent.click(withinActions(card).getByRole('button', { name: 'Kill Stuck' }));
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Kill Session' }));
 
     const alert = await screen.findByRole('alert');
@@ -2721,7 +2756,7 @@ test('an unlink of a session with no linked device shows the reason the gateway 
   renderSessions();
 
   const card = (await screen.findByText('new-device')).closest('.session-card') as HTMLElement;
-  fireEvent.click(within(card).getByRole('button', { name: 'Unlink' }));
+  fireEvent.click(withinActions(card).getByRole('button', { name: 'Unlink' }));
   fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Unlink' }));
 
   const alert = await screen.findByRole('alert');
@@ -2749,7 +2784,7 @@ for (const [label, cardButton, confirmButton, method, path] of [
     renderSessions();
 
     const card = (await screen.findByText('stale-engine')).closest('.session-card') as HTMLElement;
-    fireEvent.click(within(card).getByRole('button', { name: cardButton }));
+    fireEvent.click(withinActions(card).getByRole('button', { name: cardButton }));
     const confirm = within(await screen.findByRole('dialog')).getByRole('button', { name: confirmButton });
     fireEvent.click(confirm);
     fireEvent.click(confirm);
@@ -2874,7 +2909,7 @@ async function finishResponse(pending: ReturnType<typeof pendingResponse>) {
 
 async function openProxyEditor(name = 'new-device') {
   const card = (await rtl.screen.findByText(name)).closest('.session-card') as HTMLElement;
-  rtl.fireEvent.click(rtl.within(card).getByRole('button', { name: 'Proxy' }));
+  rtl.fireEvent.click(withinActions(card).getByRole('button', { name: 'Proxy' }));
   const dialog = await rtl.screen.findByRole('dialog');
   await rtl.within(dialog).findByRole('checkbox');
   return dialog;

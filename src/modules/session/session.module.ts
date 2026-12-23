@@ -15,6 +15,7 @@ import { SessionErrorStore } from './session-error-store.service';
 import { SessionRestrictionStore } from './session-restriction-store.service';
 import { PresenceStore } from './presence-store.service';
 import { SessionController } from './session.controller';
+import { PairingLinkController } from './pairing-link.controller';
 import { WebhookModule } from '../webhook/webhook.module';
 import { WebhookOutboxModule } from '../webhook/webhook-outbox.module';
 import { StatusStoreModule } from '../status-store/status-store.module';
@@ -34,7 +35,7 @@ import { PLUGIN_SESSION_PORT } from '../../core/plugins/plugin-host-ports';
     ChatMediaModule,
     AutomationModule,
   ],
-  controllers: [SessionController],
+  controllers: [SessionController, PairingLinkController],
   providers: [
     // Global on purpose: any controller may carry a session dimension. Inert unless NODE_URL is set.
     { provide: APP_INTERCEPTOR, useClass: SessionProxyInterceptor },

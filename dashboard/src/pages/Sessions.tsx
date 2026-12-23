@@ -17,6 +17,7 @@ import {
   Globe,
   AlertCircle,
   History,
+  Link2,
 } from 'lucide-react';
 import {
   sessionApi,
@@ -52,6 +53,7 @@ import { useSessionCreateForm } from '../hooks/useSessionCreateForm';
 import { PageHeader } from '../components/PageHeader';
 import { CustomSelect } from '../components/CustomSelect';
 import { Modal } from '../components/Modal';
+import { SessionActionsMenu } from '../components/SessionActionsMenu';
 import './Sessions.css';
 import { formatLastActive, formatSessionStatus } from '../utils/sessionDisplay';
 import { normalizePhoneText } from '../utils/phone';
@@ -117,6 +119,13 @@ export function Sessions() {
   const canEditProxy = isAdmin && !scoped;
   // The QR and the pairing code are operator reads of sessions:pair, so a key without them is offered neither.
   const canPair = canWrite && !deniedPermissions.includes('sessions:pair');
+  const canStartForShare = canWrite && !deniedPermissions.includes('sessions:lifecycle');
+  const [shareOnCreate, setShareOnCreate] = useState(false);
+  const [shareSession, setShareSession] = useState<Session | null>(null);
+  const [shareUrl, setShareUrl] = useState('');
+  const [shareBusy, setShareBusy] = useState(false);
+  const [shareError, setShareError] = useState('');
+  const [shareCopied, setShareCopied] = useState(false);
   const queryClient = useQueryClient();
   const [sessions, setSessions] = useState<Session[]>([]);
   const [loading, setLoading] = useState(true);
@@ -303,6 +312,8 @@ export function Sessions() {
     handleCreate,
   } = useSessionCreateForm({
     onCreated: newSession => {
+      if (shareOnCreate && canPair && newSession.engine !== 'zernio') openShare(newSession);
+      setShareOnCreate(false);
       // Functional append: never capture a stale `sessions` (a WS or fetch between the await and the
       // setState would otherwise drop a row). Then invalidate the prefix so stats/groups/chats refresh.
       rowWrites.current += 1;
@@ -556,7 +567,10 @@ export function Sessions() {
       toast.success(
         t('sessions.zernioHistorySync.successTitle'),
         result.truncated
-          ? t('sessions.zernioHistorySync.successTruncated', { conversations: result.conversations, messages: result.messages })
+          ? t('sessions.zernioHistorySync.successTruncated', {
+              conversations: result.conversations,
+              messages: result.messages,
+            })
           : t('sessions.zernioHistorySync.success', { conversations: result.conversations, messages: result.messages }),
       );
     } catch (err) {
@@ -775,6 +789,56 @@ export function Sessions() {
     }
   };
 
+  function openShare(session: Session) {
+    setShareSession(session);
+    setShareUrl('');
+    setShareError('');
+    setShareCopied(false);
+  }
+
+  async function generateShareLink() {
+    if (!shareSession || shareBusy) return;
+    setShareBusy(true);
+    setShareError('');
+    setShareCopied(false);
+    setShareUrl('');
+    try {
+      const current = await sessionApi.get(shareSession.id);
+      if (!isSessionStarted(current)) {
+        if (!canStartForShare) throw new Error(t('sessions.share.startRequired'));
+        const started = await sessionApi.start(current.id);
+        rowWrites.current += 1;
+        updateSessions(rows => replaceSession(rows, started));
+      }
+      const link = await sessionApi.createPairingLink(current.id);
+      const url = new URL('/connect-whatsapp', window.location.origin);
+      // The secret is in the fragment (never sent in HTTP URLs or Referer headers).
+      url.hash = `${current.id}.${link.token}`;
+      setShareUrl(url.toString());
+      void fetchSessions();
+    } catch (error) {
+      setShareError(error instanceof Error ? error.message : t('sessions.share.retry'));
+    } finally {
+      setShareBusy(false);
+    }
+  }
+
+  async function revokeShareLink() {
+    if (!shareSession || shareBusy) return;
+    setShareBusy(true);
+    setShareError('');
+    try {
+      await sessionApi.revokePairingLink(shareSession.id);
+      setShareUrl('');
+      setShareCopied(false);
+      setShareSession(null);
+    } catch (error) {
+      setShareError(error instanceof Error ? error.message : t('sessions.share.retry'));
+    } finally {
+      setShareBusy(false);
+    }
+  }
+
   const pairingPhoneInvalid = pairingPhoneRefused(phoneNumber);
   const filteredSessions = filterSessions(sessions, searchQuery, statusFilter);
   // A failed read says nothing about how many sessions there are: with none held, the banner is the only message.
@@ -809,7 +873,13 @@ export function Sessions() {
         subtitle={t('sessions.subtitle')}
         actions={
           canCreate && (
-            <button className="btn-primary" onClick={() => setShowCreateModal(true)}>
+            <button
+              className="btn-primary"
+              onClick={() => {
+                setShareOnCreate(false);
+                setShowCreateModal(true);
+              }}
+            >
               <Plus size={18} />
               {t('sessions.newSession')}
             </button>
@@ -889,6 +959,17 @@ export function Sessions() {
             </>
           }
         >
+          {canPair && canStartForShare && engineChoice !== 'zernio' && (
+            <label className="share-create-choice">
+              <input
+                type="checkbox"
+                checked={shareOnCreate}
+                disabled={creating}
+                onChange={e => setShareOnCreate(e.target.checked)}
+              />
+              {t('sessions.share.createOption')}
+            </label>
+          )}
           <label htmlFor="sess-1">{t('sessions.create.label')}</label>
           <input
             id="sess-1"
@@ -1157,6 +1238,56 @@ export function Sessions() {
         </Modal>
       )}
 
+      {shareSession && canPair && (
+        <Modal
+          open
+          onClose={() => {
+            if (!shareBusy) {
+              setShareSession(null);
+              setShareUrl('');
+            }
+          }}
+          title={t('sessions.share.title')}
+          closeLabel={t('common.close')}
+          footer={
+            <>
+              <button className="btn-secondary" onClick={() => void revokeShareLink()} disabled={shareBusy}>
+                {t('sessions.share.revoke')}
+              </button>
+              <button className="btn-primary" onClick={() => void generateShareLink()} disabled={shareBusy}>
+                {shareBusy ? <Loader2 className="animate-spin" size={16} /> : t('sessions.share.generate')}
+              </button>
+            </>
+          }
+        >
+          <p>
+            <strong>{shareSession.name}</strong>
+          </p>
+          <p>{t('sessions.share.hint')}</p>
+          {shareError && (
+            <p role="alert" className="input-error">
+              {shareError}
+            </p>
+          )}
+          {shareUrl && (
+            <div className="share-link-result">
+              <label htmlFor="session-share-url">{t('sessions.share.link')}</label>
+              <input id="session-share-url" readOnly value={shareUrl} onFocus={e => e.target.select()} />
+              <button
+                className="btn-secondary"
+                onClick={() => {
+                  void (navigator.clipboard?.writeText(shareUrl) ?? Promise.reject(new Error('Clipboard unavailable')))
+                    .then(() => setShareCopied(true))
+                    .catch(() => setShareError(t('sessions.share.copyError')));
+                }}
+              >
+                {t(shareCopied ? 'sessions.share.copied' : 'sessions.share.copy')}
+              </button>
+            </div>
+          )}
+        </Modal>
+      )}
+
       {selectedSession && (
         <Modal
           open
@@ -1169,6 +1300,13 @@ export function Sessions() {
             </button>
           }
         >
+          {selectedSession.engine === 'zernio' && selectedSession.zernioWebhookUrl && (
+            <div className="zernio-webhook-hint">
+              <p>{t('sessions.zernioWebhookLabel')}</p>
+              <code title={selectedSession.zernioWebhookUrl}>{selectedSession.zernioWebhookUrl}</code>
+              <p className="input-hint">{t('sessions.zernioWebhookHint')}</p>
+            </div>
+          )}
           <div className="detail-grid">
             <div className="detail-item">
               <span className="detail-label">{t('sessions.details.name')}</span>
@@ -1450,140 +1588,129 @@ export function Sessions() {
             <div key={session.id} className="session-card">
               <div className="card-header">
                 <h3 title={session.name}>{session.name}</h3>
+                <SessionActionsMenu label={t('sessions.share.actions', { name: session.name })}>
+                  <button className="btn-action" onClick={() => setSelectedSessionId(session.id)}>
+                    <Eye size={16} />
+                    {t('sessions.actions.view')}
+                  </button>
+                  {canEditProxy && (
+                    <button className="btn-action" onClick={() => openProxyModal(session)}>
+                      <Globe size={16} />
+                      {t('sessions.actions.proxy')}
+                    </button>
+                  )}
+                  {canWrite && isSessionStarted(session) ? (
+                    <button className="btn-action" onClick={() => handleStop(session.id)}>
+                      <Square size={16} />
+                      {t('sessions.actions.stop')}
+                    </button>
+                  ) : canWrite && (session.status === 'created' || session.status === 'disconnected') ? (
+                    <button
+                      className="btn-action"
+                      onClick={() => handleStart(session.id)}
+                      disabled={startingIds.has(session.id)}
+                    >
+                      <Play size={16} />
+                      {t('sessions.actions.start')}
+                    </button>
+                  ) : canWrite ? (
+                    <button
+                      className="btn-action"
+                      onClick={() => handleStart(session.id)}
+                      disabled={startingIds.has(session.id)}
+                    >
+                      <RefreshCw size={16} />
+                      {t('sessions.actions.reconnect')}
+                    </button>
+                  ) : null}
+                  {canWrite && session.engine === 'zernio' && isSessionStarted(session) && (
+                    <button
+                      className="btn-action"
+                      onClick={() => handleSyncZernioHistory(session.id)}
+                      disabled={syncingHistoryIds.has(session.id)}
+                      title={t('sessions.zernioHistorySync.hint')}
+                    >
+                      <History size={16} />
+                      {syncingHistoryIds.has(session.id)
+                        ? t('sessions.zernioHistorySync.syncing')
+                        : t('sessions.zernioHistorySync.action')}
+                    </button>
+                  )}
+                  {canUnlinkSession(session, canWrite) && (
+                    <button className="btn-action danger" onClick={() => setUnlinkConfirmId(session.id)}>
+                      <Unlink size={16} />
+                      {t('sessions.actions.unlink')}
+                    </button>
+                  )}
+                  {canWrite && (
+                    <button className="btn-action danger" onClick={() => setDeleteConfirmId(session.id)}>
+                      <Trash2 size={16} />
+                      {t('sessions.actions.delete')}
+                    </button>
+                  )}
+                  {canForceKillSession(session, canWrite) && (
+                    <button className="btn-action danger" onClick={() => setKillConfirmId(session.id)}>
+                      <Skull size={16} />
+                      {t('sessions.actions.killStuck')}
+                    </button>
+                  )}
+                  {canPair && awaitsPairing(session) && (
+                    <button
+                      className="btn-action"
+                      onClick={() => handleShowQR(session.id)}
+                      disabled={session.status !== 'qr_ready'}
+                    >
+                      <QrCode size={16} />
+                      {session.status === 'qr_ready' ? t('sessions.qr.showQr') : t('sessions.qr.loading')}
+                    </button>
+                  )}
+                  {canPair &&
+                    session.engine !== 'zernio' &&
+                    !session.phone &&
+                    session.status !== 'ready' &&
+                    (isSessionStarted(session) || canStartForShare) && (
+                      <button className="btn-action" onClick={() => openShare(session)}>
+                        <Link2 size={16} />
+                        {t('sessions.share.action')}
+                      </button>
+                    )}
+                </SessionActionsMenu>
+              </div>
+              <div className="session-status-row">
+                <span className={`status-pill ${session.status}`}>{formatSessionStatus(t, session.status)}</span>
                 {session.engine === 'zernio' && (
                   <span className="engine-badge engine-badge-official" title={t('sessions.engineOfficialHint')}>
                     {t('sessions.engineOfficial')}
                   </span>
                 )}
-                <span className={`status-pill ${session.status}`}>{formatSessionStatus(t, session.status)}</span>
               </div>
-
-              {session.engine === 'zernio' && session.zernioWebhookUrl && (
-                <div className="zernio-webhook-hint">
-                  <p>{t('sessions.zernioWebhookLabel')}</p>
-                  <code title={session.zernioWebhookUrl}>{session.zernioWebhookUrl}</code>
-                  <p className="input-hint">{t('sessions.zernioWebhookHint')}</p>
+              <div className="session-info">
+                <div className="info-row">
+                  <span className="info-label">{t('sessions.card.phone')}</span>
+                  <span className="info-value session-phone" title={session.pushName ?? undefined}>
+                    {session.phone || '—'}
+                    {session.pushName && <small>{session.pushName}</small>}
+                  </span>
                 </div>
-              )}
-
-              {awaitsPairing(session) ? (
-                <>
-                  <div className="qr-placeholder">
-                    <QrCode size={80} className="qr-icon" />
-                    <p>{session.status === 'qr_ready' ? t('sessions.qr.scanToConnect') : t('sessions.qr.preparing')}</p>
-                    {/* The QR is operator-only over REST and the socket, and needs sessions:pair, so a key without
-                      them would open a modal that never gets a code. */}
-                    {canPair && (
-                      <button
-                        className="btn-sm"
-                        onClick={() => handleShowQR(session.id)}
-                        disabled={session.status !== 'qr_ready'}
-                      >
-                        {session.status === 'qr_ready' ? t('sessions.qr.showQr') : t('sessions.qr.loading')}
-                      </button>
-                    )}
-                  </div>
-                  {session.restriction ? (
-                    <div className="session-info">
-                      <RestrictionRow restriction={session.restriction} t={t} />
-                    </div>
-                  ) : null}
-                </>
-              ) : (
-                <div className="session-info">
-                  <div className="info-row">
-                    <span className="info-label">{t('sessions.card.phone')}</span>
-                    <span className="info-value">{session.phone || '—'}</span>
-                  </div>
-                  <div className="info-row">
-                    <span className="info-label">{t('sessions.card.sessionId')}</span>
-                    <span className="info-value mono">{session.id.substring(0, 12)}</span>
-                  </div>
-                  <div className="info-row">
-                    <span className="info-label">{t('sessions.card.lastActive')}</span>
-                    <span className="info-value">{formatLastActive(t, session.lastActive)}</span>
-                  </div>
-                  {(session.status === 'failed' || session.status === 'action_required') && session.lastError ? (
-                    <div className="info-row session-error">
-                      <span className="info-label">{t('sessions.card.error')}</span>
-                      <span className="info-value error-text" title={session.lastError}>
-                        {session.lastError}
-                      </span>
-                    </div>
-                  ) : null}
-                  {/* Not gated on status, unlike the error above: a reachout timelock applies to a
-                      session that is perfectly `ready`, and hiding it behind a status would make it
-                      invisible exactly when the operator needs it. */}
-                  {session.restriction ? <RestrictionRow restriction={session.restriction} t={t} /> : null}
+                <div className="info-row">
+                  <span className="info-label">{t('sessions.card.sessionId')}</span>
+                  <span className="info-value mono" title={session.id}>
+                    {session.id.substring(0, 12)}
+                  </span>
                 </div>
-              )}
-
-              <div className="card-actions">
-                <button className="btn-action" onClick={() => setSelectedSessionId(session.id)}>
-                  <Eye size={16} />
-                  {t('sessions.actions.view')}
-                </button>
-                {canEditProxy && (
-                  <button className="btn-action" onClick={() => openProxyModal(session)}>
-                    <Globe size={16} />
-                    {t('sessions.actions.proxy')}
-                  </button>
+                <div className="info-row">
+                  <span className="info-label">{t('sessions.card.lastActive')}</span>
+                  <span className="info-value">{formatLastActive(t, session.lastActive)}</span>
+                </div>
+                {(session.status === 'failed' || session.status === 'action_required') && session.lastError && (
+                  <div className="info-row session-error">
+                    <span className="info-label">{t('sessions.card.error')}</span>
+                    <span className="info-value error-text" title={session.lastError}>
+                      {session.lastError}
+                    </span>
+                  </div>
                 )}
-                {canWrite && isSessionStarted(session) ? (
-                  <button className="btn-action" onClick={() => handleStop(session.id)}>
-                    <Square size={16} />
-                    {t('sessions.actions.stop')}
-                  </button>
-                ) : canWrite && (session.status === 'created' || session.status === 'disconnected') ? (
-                  <button
-                    className="btn-action"
-                    onClick={() => handleStart(session.id)}
-                    disabled={startingIds.has(session.id)}
-                  >
-                    <Play size={16} />
-                    {t('sessions.actions.start')}
-                  </button>
-                ) : canWrite ? (
-                  <button
-                    className="btn-action"
-                    onClick={() => handleStart(session.id)}
-                    disabled={startingIds.has(session.id)}
-                  >
-                    <RefreshCw size={16} />
-                    {t('sessions.actions.reconnect')}
-                  </button>
-                ) : null}
-                {canWrite && session.engine === 'zernio' && isSessionStarted(session) && (
-                  <button
-                    className="btn-action"
-                    onClick={() => handleSyncZernioHistory(session.id)}
-                    disabled={syncingHistoryIds.has(session.id)}
-                    title={t('sessions.zernioHistorySync.hint')}
-                  >
-                    <History size={16} />
-                    {syncingHistoryIds.has(session.id)
-                      ? t('sessions.zernioHistorySync.syncing')
-                      : t('sessions.zernioHistorySync.action')}
-                  </button>
-                )}
-                {canUnlinkSession(session, canWrite) && (
-                  <button className="btn-action danger" onClick={() => setUnlinkConfirmId(session.id)}>
-                    <Unlink size={16} />
-                    {t('sessions.actions.unlink')}
-                  </button>
-                )}
-                {canWrite && (
-                  <button className="btn-action danger" onClick={() => setDeleteConfirmId(session.id)}>
-                    <Trash2 size={16} />
-                    {t('sessions.actions.delete')}
-                  </button>
-                )}
-                {canForceKillSession(session, canWrite) && (
-                  <button className="btn-action danger" onClick={() => setKillConfirmId(session.id)}>
-                    <Skull size={16} />
-                    {t('sessions.actions.killStuck')}
-                  </button>
-                )}
+                {session.restriction && <RestrictionRow restriction={session.restriction} t={t} />}
               </div>
             </div>
           ))
