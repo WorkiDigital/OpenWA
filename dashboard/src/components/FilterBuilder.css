@@ -59,7 +59,7 @@
   border-color: var(--focus-ring);
   box-shadow:
     0 0 0 1px var(--focus-ring),
-    0 0 0 3px rgba(37, 211, 102, 0.1);
+    0 0 0 3px rgba(58, 102, 233, 0.1);
 }
 
 /* From 601px wide enough, with the padding above, for the longest field and operator label in every shipped
@@ -187,7 +187,7 @@
   border-color: var(--focus-ring);
   box-shadow:
     0 0 0 1px var(--focus-ring),
-    0 0 0 3px rgba(37, 211, 102, 0.1);
+    0 0 0 3px rgba(58, 102, 233, 0.1);
 }
 
 .filter-case {
@@ -290,7 +290,7 @@
   border-color: var(--focus-ring);
   box-shadow:
     0 0 0 1px var(--focus-ring),
-    0 0 0 3px rgba(37, 211, 102, 0.1);
+    0 0 0 3px rgba(58, 102, 233, 0.1);
 }
 
 /* keep the yes/no select compact rather than filling the value column */

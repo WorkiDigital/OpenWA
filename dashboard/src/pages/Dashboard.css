@@ -389,3 +389,154 @@
     padding: 0.75rem;
   }
 }
+
+/* Compact operational metrics, with a quiet blue accent rather than watermark icons. */
+.dashboard .stats-grid {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.875rem;
+  margin-bottom: 1.25rem;
+}
+.dashboard .stat-card {
+  padding: 1.125rem;
+  border-radius: 11px;
+  transition: none;
+}
+.dashboard .stat-card:hover {
+  transform: none;
+  box-shadow: var(--shadow-sm);
+}
+.dashboard .stat-header {
+  margin-bottom: 0.5rem;
+  gap: 0.3rem;
+}
+.dashboard .stat-label {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 0.8rem;
+}
+.dashboard .stat-icon {
+  box-sizing: content-box;
+  padding: 0.48rem;
+  border-radius: 9px;
+  background: var(--primary-soft);
+  color: var(--primary-text);
+}
+.dashboard .stat-card:first-child .stat-icon {
+  color: var(--success-text);
+  background: rgba(34, 197, 94, 0.1);
+}
+.dashboard .stat-value {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.04em;
+  line-height: 1.25;
+}
+.dashboard .status-badge.connected {
+  color: var(--success-text);
+}
+.dashboard .analytics-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 0.34fr);
+  gap: 1rem;
+  align-items: start;
+  margin-bottom: 1.25rem;
+}
+.dashboard .analytics-layout:not(:has(.dashboard-charts)) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.dashboard .connection-health {
+  background: var(--bg-white);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1.25rem;
+  min-width: 0;
+}
+.dashboard .connection-health h2 {
+  font-size: 1rem;
+  margin-bottom: 1.25rem;
+}
+.dashboard .connection-ring {
+  margin: 0 auto 1.1rem;
+  aspect-ratio: 1;
+  width: min(100%, 168px);
+  border-radius: 50%;
+  padding: 12px;
+  display: grid;
+  place-items: center;
+}
+.dashboard .connection-ring-center {
+  background: var(--bg-white);
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.dashboard .connection-ring-center strong {
+  font-size: 1.85rem;
+  line-height: 1.2;
+}
+.dashboard .connection-ring-center span {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+.dashboard .health-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.65rem;
+  border-bottom: 1px solid var(--border);
+  padding-block: 0.65rem;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+.dashboard .health-row strong {
+  color: var(--text-primary);
+}
+.dashboard .connection-health .btn-secondary {
+  margin-top: 0.9rem;
+  justify-content: center;
+  width: 100%;
+}
+@media (max-width: 1100px) {
+  .dashboard .stats-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .dashboard .analytics-layout {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 600px) {
+  .dashboard .stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dashboard .stat-card {
+    padding: 0.85rem;
+  }
+}
+
+.dashboard .analytics-layout:has(.charts-grid) > .dashboard-charts,
+.dashboard .analytics-layout:has(.charts-grid) .charts-grid {
+  display: contents;
+}
+.dashboard .analytics-layout:has(.charts-grid) .charts-header {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.dashboard .analytics-layout:has(.charts-grid) .chart-card.chart-wide:first-child {
+  grid-column: 1;
+  grid-row: 2;
+}
+.dashboard .analytics-layout:has(.charts-grid) > .connection-health {
+  grid-column: 2;
+  grid-row: 2;
+  align-self: stretch;
+}
+@media (max-width: 1100px) {
+  .dashboard .analytics-layout:has(.charts-grid) .chart-card.chart-wide:first-child,
+  .dashboard .analytics-layout:has(.charts-grid) > .connection-health {
+    grid-column: 1;
+    grid-row: auto;
+  }
+}

@@ -232,7 +232,7 @@ export function Layout({ onLogout, userRole }: LayoutProps) {
   const isRtl = rtlLanguages.includes(currentLang);
 
   return (
-    <div className="layout">
+    <div className={`layout ${isMobile ? 'phone' : 'desktop'}`}>
       {isMobile && (
         <header className="mobile-header">
           <button
@@ -245,7 +245,9 @@ export function Layout({ onLogout, userRole }: LayoutProps) {
             {isMobileOpen ? <X size={24} /> : <Menu size={24} />}
           </button>
           <div className="mobile-brand">
-            <img src="/openwa_logo.webp" alt="OpenWA" className="sidebar-logo" />
+            <span className="operations-brand-mark" aria-hidden="true">
+              <MessageSquare size={23} />
+            </span>
             <span className="brand-name">{t('common.appName')}</span>
           </div>
           <div style={{ width: 40 }} />
@@ -260,7 +262,9 @@ export function Layout({ onLogout, userRole }: LayoutProps) {
         inert={isMobile && !isMobileOpen}
       >
         <div className="sidebar-header">
-          <img src="/openwa_logo.webp" alt="OpenWA" className="sidebar-logo" />
+          <span className="operations-brand-mark" aria-hidden="true">
+            <MessageSquare size={23} />
+          </span>
           {!collapsed && (
             <div className="sidebar-brand">
               <span className="brand-name">{t('common.appName')}</span>

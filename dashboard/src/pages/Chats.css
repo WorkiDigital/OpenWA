@@ -2,31 +2,31 @@
   /* Chat palette. Light values follow WhatsApp Web; the dark set below swaps them as a whole, so the rules
      further down never need a theme branch of their own. */
   --chat-panel: var(--bg-white);
-  --chat-panel-header: #f0f2f5;
-  --chat-hover: #f5f6f6;
-  --chat-active: #f0f2f5;
-  --chat-divider: #e9edef;
-  --chat-wallpaper: #efeae2;
+  --chat-panel-header: #f0f3f8;
+  --chat-hover: #f5f7fb;
+  --chat-active: #e9efff;
+  --chat-divider: #e3e8f0;
+  --chat-wallpaper: #eef2f8;
   --chat-wallpaper-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240' fill='none' stroke='rgba%2884,72,56,0.07%29' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E %3Cpath d='M22 30h40a8 8 0 0 1 8 8v20a8 8 0 0 1-8 8H38l-12 10v-10h-4a8 8 0 0 1-8-8V38a8 8 0 0 1 8-8z'/%3E %3Cpath d='M150 40c0-7 9-11 14-5 5-6 14-2 14 5 0 9-14 17-14 17s-14-8-14-17z'/%3E %3Cpath d='M205 120l5 11 12 2-9 8 2 12-10-6-10 6 2-12-9-8 12-2z'/%3E %3Crect x='30' y='150' width='40' height='30' rx='6'/%3E%3Ccircle cx='50' cy='165' r='8'/%3E%3Cpath d='M40 150l4-6h12l4 6'/%3E %3Cpath d='M120 130l46-18-18 46-8-20z'/%3E%3Cpath d='M140 138l8-8'/%3E %3Ccircle cx='120' cy='210' r='12'/%3E%3Cpath d='M114 214c2 3 10 3 12 0'/%3E%3Cpath d='M115 206h.1M125 206h.1'/%3E %3Cpath d='M190 200h30M190 210h20M184 192h42v28h-42z'/%3E %3Cpath d='M90 70l6 6 12-12'/%3E%3Ccircle cx='99' cy='70' r='14'/%3E %3Cpath d='M200 70a10 10 0 1 1-1-8'/%3E%3Cpath d='M60 110h.1M70 110h.1M80 110h.1'/%3E %3C/svg%3E");
   --chat-bubble-in: #ffffff;
-  --chat-bubble-out: #d9fdd3;
+  --chat-bubble-out: #dce7ff;
   --chat-bubble-text: #111b21;
   /* Text tokens clear WCAG AA (4.5:1) on every surface they land on: the list rows (resting, hover,
      active) and both bubbles. theme-contrast.test.ts checks each pair. */
   --chat-meta: #54656f;
-  --chat-meta-out: #54656f;
+  --chat-meta-out: #45576a;
   --chat-pill: #ffffff;
-  --chat-pill-active-bg: #d9fdd3;
-  --chat-pill-active-text: #017561;
+  --chat-pill-active-bg: #e9efff;
+  --chat-pill-active-text: #294cb9;
   --chat-accent: #00a884;
   --chat-accent-text: #017561;
   --chat-accent-hover: #008f6f;
   --chat-quote-accent: #06cf9c;
   --chat-link: #0271a6;
-  --chat-link-out: #026c9e;
+  --chat-link-out: #1d508b;
   /* The WhatsApp read blue is 2.13:1 on the outgoing bubble; this one clears 3:1 for the icon there. Read
      and delivered also differ in aria-label and title, never by colour alone. */
-  --chat-tick-read: #1f8fc4;
+  --chat-tick-read: #147aad;
   --chat-icon: #54656f;
   --chat-shadow-bubble: 0 1px 0.5px rgba(11, 20, 26, 0.13);
   /* A group sender's name on the incoming bubble (ChatThread picks one per sender): each hue clears 4.5:1 there, so
@@ -3688,8 +3688,8 @@
 }
 
 .chats-page .status-compose-modal .compose-type-toggle button.active {
-  background: var(--primary);
-  color: #0f172a;
+  background: var(--action);
+  color: var(--action-text);
 }
 
 .chats-page .status-compose-modal .compose-field {

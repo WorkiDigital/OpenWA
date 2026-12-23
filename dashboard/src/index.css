@@ -146,7 +146,7 @@ select:focus {
   border-color: var(--focus-ring);
   box-shadow:
     0 0 0 1px var(--focus-ring),
-    0 0 0 3px rgba(37, 211, 102, 0.1);
+    0 0 0 3px rgba(58, 102, 233, 0.1);
 }
 
 select:disabled {
@@ -264,7 +264,7 @@ select:disabled {
   background: var(--bg-white, #fff);
   box-shadow:
     0 0 0 1px var(--focus-ring),
-    0 0 0 3px rgba(37, 211, 102, 0.1);
+    0 0 0 3px rgba(58, 102, 233, 0.1);
 }
 
 /* The rule above is meant for TEXT inputs. Radios/checkboxes would otherwise stretch to width:100%
@@ -366,10 +366,8 @@ input[type='radio']:not(.toggle-switch input):focus-visible {
   align-items: center;
   gap: 0.5rem;
   padding: 0.75rem 1.25rem;
-  background: var(--primary, #25d366);
-  /* Dark text on the WhatsApp green: 9.0:1 (AAA). White was 1.98:1, failing even the AA
-     large-text floor - the single worst contrast pair in the dashboard. */
-  color: #0f172a;
+  background: var(--action);
+  color: var(--action-text);
   border: none;
   border-radius: 8px;
   font-size: 0.9375rem;
@@ -379,7 +377,7 @@ input[type='radio']:not(.toggle-switch input):focus-visible {
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: var(--primary-hover, #1da851);
+  background: var(--action-hover);
 }
 
 .btn-primary:disabled {

@@ -2,7 +2,7 @@ import { Suspense } from 'react';
 import { lazyWithRetry as lazy } from '../utils/lazyWithRetry';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { MessageSquare, Send, Webhook, Activity, Loader2 } from 'lucide-react';
+import { MessageSquare, Webhook, Activity, Loader2, ArrowDownLeft, ArrowUpRight } from 'lucide-react';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useRole } from '../hooks/useRole';
 import { useToast } from '../hooks/useToast';
@@ -54,6 +54,8 @@ export function Dashboard() {
   const loading = loadingSessions;
   // Statistics that are unread or refused do not mean no session is connected: the list says which are.
   const readyCount = stats?.ready ?? sessions.filter(session => session.status === 'ready').length;
+  const sessionTotal = stats?.total ?? sessions.length;
+  const connectionPercent = sessionTotal > 0 ? Math.min(100, Math.round((readyCount / sessionTotal) * 100)) : 0;
   // Only a read that never succeeded replaces the page: a failed background refetch keeps its cached
   // data (as the webhook card below does), so the last good view stays on screen.
   const error = sessionsNeverLoaded
@@ -83,9 +85,23 @@ export function Dashboard() {
       icon: MessageSquare,
       detail: stats ? t('dashboard.stats.sessionsDetail', { running: stats.active, total: stats.total }) : undefined,
     },
-    { label: t('dashboard.stats.messagesToday'), value: messagesToday, icon: Send },
+    {
+      label: `${t('dashboard.charts.received')} · ${t('chats.today')}`,
+      value: overview?.messages.today.received ?? unavailable,
+      icon: ArrowDownLeft,
+    },
+    {
+      label: `${t('dashboard.charts.sent')} · ${t('chats.today')}`,
+      value: overview?.messages.today.sent ?? unavailable,
+      icon: ArrowUpRight,
+    },
+    {
+      label: t('dashboard.stats.messagesToday'),
+      value: messagesToday,
+      icon: Activity,
+      detail: overview ? `${t('dashboard.stats.totalMessages')}: ${totalMessages.toLocaleString()}` : undefined,
+    },
     { label: t('dashboard.stats.webhooksConfigured'), value: webhookCount, icon: Webhook },
-    { label: t('dashboard.stats.totalMessages'), value: totalMessages, icon: Activity },
   ];
 
   if (loading) {
@@ -132,7 +148,6 @@ export function Dashboard() {
       <div className="stats-grid">
         {statsCards.map(({ label, value, icon: Icon, detail }) => (
           <div key={label} className="stat-card">
-            <Icon className="stat-watermark" />
             <div className="stat-header">
               <span className="stat-label">{label}</span>
               <Icon size={20} className="stat-icon" />
@@ -143,11 +158,38 @@ export function Dashboard() {
         ))}
       </div>
 
-      {canReadStats && (
-        <Suspense fallback={null}>
-          <DashboardCharts />
-        </Suspense>
-      )}
+      <div className="analytics-layout">
+        {canReadStats && (
+          <Suspense fallback={null}>
+            <DashboardCharts />
+          </Suspense>
+        )}
+        <section className="connection-health" aria-label={t('dashboard.charts.connectionHealth')}>
+          <h2>{t('dashboard.charts.connectionHealth')}</h2>
+          <div
+            className="connection-ring"
+            style={{
+              background: `conic-gradient(var(--success) ${connectionPercent}%, var(--border) 0)`,
+            }}
+          >
+            <div className="connection-ring-center">
+              <strong>{connectionPercent}%</strong>
+              <span>{t('common.connected')}</span>
+            </div>
+          </div>
+          <div className="health-row">
+            <span>{t('common.connected')}</span>
+            <strong>{readyCount}</strong>
+          </div>
+          <div className="health-row">
+            <span>{t('dashboard.charts.notConnected')}</span>
+            <strong>{Math.max(0, sessionTotal - readyCount)}</strong>
+          </div>
+          <button className="btn-secondary" onClick={() => navigate('/sessions')}>
+            {t('nav.sessions')}
+          </button>
+        </section>
+      </div>
 
       <section className="sessions-section">
         <div className="section-header">

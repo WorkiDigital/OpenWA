@@ -773,8 +773,8 @@
   padding: 0.5rem 1rem;
   font-size: 0.8125rem;
   font-weight: 600;
-  background: var(--primary);
-  color: #0f172a;
+  background: var(--action);
+  color: var(--action-text);
   border: none;
   border-radius: 6px;
   cursor: pointer;
@@ -783,7 +783,7 @@
 }
 
 .sessions-page .btn-sm:hover {
-  background: var(--primary-hover);
+  background: var(--action-hover);
 }
 
 /* Pairing Code Mode Specific Styles */
