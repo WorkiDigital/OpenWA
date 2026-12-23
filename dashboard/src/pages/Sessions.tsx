@@ -1685,12 +1685,14 @@ export function Sessions() {
                 )}
               </div>
               <div className="session-info">
-                <div className="info-row">
+                <div className="info-row session-phone-row">
                   <span className="info-label">{t('sessions.card.phone')}</span>
-                  <span className="info-value session-phone" title={session.pushName ?? undefined}>
-                    {session.phone || '—'}
-                    {session.pushName && <small>{session.pushName}</small>}
-                  </span>
+                  <span className="info-value session-phone">{session.phone || '—'}</span>
+                  {session.pushName && (
+                    <small className="session-profile-name" title={session.pushName}>
+                      {session.pushName}
+                    </small>
+                  )}
                 </div>
                 <div className="info-row">
                   <span className="info-label">{t('sessions.card.sessionId')}</span>
