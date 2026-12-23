@@ -765,3 +765,35 @@
     scrollbar-width: thin;
   }
 }
+
+/* Use the available desktop width before falling back to two rows. */
+@media (min-width: 1600px) {
+  .layout.desktop {
+    --operation-header-height: 60px;
+  }
+  .desktop .sidebar,
+  .desktop .sidebar.collapsed {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: 'brand navigation tools';
+    column-gap: 12px;
+    align-items: center;
+  }
+  .desktop .sidebar-nav,
+  .desktop .sidebar.collapsed .sidebar-nav {
+    border-top: 0;
+    padding-block: 5px;
+    align-self: stretch;
+  }
+  .desktop .sidebar-header,
+  .desktop .sidebar.collapsed .sidebar-header {
+    gap: 7px;
+  }
+  .desktop .collapse-toggle {
+    width: 28px;
+    margin-inline-start: 0;
+  }
+  .desktop .sidebar-footer {
+    flex-shrink: 0;
+  }
+}
