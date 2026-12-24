@@ -65,6 +65,7 @@
     "sessions": "세션",
     "chats": "채팅",
     "numberChecker": "번호 확인",
+    "testCall": "테스트 통화",
     "webhooks": "웹훅",
     "templates": "템플릿",
     "apiKeys": "API 키",

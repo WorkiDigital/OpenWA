@@ -1013,6 +1013,14 @@ export class BaileysAdapter implements IWhatsAppEngine {
     return this.events.rejectCall(callId);
   }
 
+  /**
+   * The ready socket, for the experimental test call (modules/call/test-call): the voice library attaches to a
+   * live socket. Not on IWhatsAppEngine, because no other engine has one.
+   */
+  voiceCallSocket(): WASocket {
+    return this.ensureReadySocket();
+  }
+
   // ----- Helpers -----
 
   private ensureReadySocket(expected?: WASocket): WASocket {

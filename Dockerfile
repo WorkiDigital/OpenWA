@@ -313,6 +313,9 @@ ENV HOME=/app/data
 ENV XDG_CONFIG_HOME=/tmp/.config
 ENV XDG_CACHE_HOME=/tmp/.cache
 
+# TEST BRANCH ONLY: turns the experimental test call on. Do not merge this line into main.
+ENV CALLS_TEST_ENABLED=true
+
 # Operator backup/restore scripts. docs/11-operational-runbooks.md drives them in-container
 # (`docker exec` against the named-volume mount at /app/data), and the sqlite3 CLI installed above
 # is there for backup.sh's online-consistent snapshots — but the scripts themselves were never
