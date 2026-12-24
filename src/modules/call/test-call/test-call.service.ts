@@ -49,6 +49,7 @@ interface RunningTest {
   call?: Call;
   timer?: NodeJS.Timeout;
   recording?: Buffer;
+  release?: () => void;
 }
 
 /**
@@ -125,8 +126,14 @@ export class TestCallService implements OnModuleDestroy {
       if (this.ended(test)) return test.state;
       test.manager = library.createCallManager(socket);
       test.manager.on('error', (error: unknown) => this.fail(test, error));
+      const onSignal = (calls: { id: string; status: string }[]): void =>
+        calls.forEach(signal => this.trace(test, `signal ${signal.status}`));
+      socket.ev.on('call', onSignal);
+      test.release = () => socket.ev.off('call', onSignal);
+      this.trace(test, 'placing');
       const call = await test.manager.place(`${test.state.number}@s.whatsapp.net`);
       test.call = call;
+      this.trace(test, 'offer sent');
       if (this.ended(test)) {
         void call.hangup().catch(() => undefined);
         return test.state;
@@ -164,6 +171,8 @@ export class TestCallService implements OnModuleDestroy {
 
     const received = call.receiver.subscribe();
     received.on('data', (chunk: Buffer) => {
+      // The engine plays out silence from the moment the relay link is up, before anybody answers.
+      if (!state.answeredAt) return;
       test.chunks.push(chunk);
       test.bytes += chunk.length;
       state.heardSeconds = Math.round((test.bytes / 2 / PCM_SAMPLE_RATE) * 10) / 10;
@@ -171,6 +180,14 @@ export class TestCallService implements OnModuleDestroy {
     });
 
     call.on('error', (error: unknown) => this.fail(test, error));
+    // What the library saw, by name only: a call that never connects is undiagnosable without it.
+    call.on('debug', (event: { type?: string; reason?: unknown; detail?: unknown; code?: unknown }) =>
+      this.trace(test, `engine ${String(event.type)}`, {
+        reason: event.reason,
+        detail: event.detail,
+        code: event.code,
+      }),
+    );
     const onStatus = (status: string): void => {
       this.logger.log(`Test call ${state.id}: ${status}`, { action: 'test_call_status', sessionId: state.sessionId });
       if (this.ended(test)) return;
@@ -223,6 +240,18 @@ export class TestCallService implements OnModuleDestroy {
     test.state.endReason = reason;
   }
 
+  private mediaStats(test: RunningTest): string | undefined {
+    try {
+      return test.call?.mediaStats?.slice(0, 1500);
+    } catch {
+      return undefined;
+    }
+  }
+
+  private trace(test: RunningTest, step: string, details: Record<string, unknown> = {}): void {
+    this.logger.log(`Test call ${test.state.id}: ${step}`, { action: 'test_call_trace', ...details });
+  }
+
   private fail(test: RunningTest, error: unknown): void {
     test.state.error = error instanceof Error ? error.message : String(error);
     this.logger.warn('Test call error', { action: 'test_call_error', error: test.state.error });
@@ -239,6 +268,8 @@ export class TestCallService implements OnModuleDestroy {
       test.state.hasRecording = true;
     }
     test.chunks = [];
+    test.release?.();
+    this.trace(test, 'media at the end', { stats: this.mediaStats(test) });
     void test.manager?.destroy().catch((error: unknown) => this.fail(test, error));
     this.logger.log(`Test call ${test.state.id} ended: ${reason}`, {
       action: 'test_call_ended',

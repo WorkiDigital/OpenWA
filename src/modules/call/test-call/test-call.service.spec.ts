@@ -32,7 +32,10 @@ function setup(numberId: string | null = '558587814203@c.us') {
     destroy: jest.fn().mockResolvedValue(undefined),
   });
   const player = Object.assign(new EventEmitter(), { play: jest.fn(), stop: jest.fn() });
-  const engine = { getNumberId: jest.fn().mockResolvedValue(numberId), voiceCallSocket: jest.fn(() => ({})) };
+  const engine = {
+    getNumberId: jest.fn().mockResolvedValue(numberId),
+    voiceCallSocket: jest.fn(() => ({ ev: new EventEmitter() })),
+  };
   const engines = new EngineRegistry();
   engines.set('s1', engine as never);
   const service = new TestCallService(engines);
@@ -67,6 +70,9 @@ describe('TestCallService', () => {
     const { service, call, manager, player } = setup();
     await service.start('s1', '5585987814203');
     expect(manager.place).toHaveBeenCalledWith('558587814203@s.whatsapp.net');
+    call.audio.write(testMelody(1));
+    await tick();
+    expect(service.status('s1')?.heardSeconds).toBe(0);
     call.move('ringing');
     expect(service.status('s1')?.status).toBe('ringing');
     expect(player.play).not.toHaveBeenCalled();
