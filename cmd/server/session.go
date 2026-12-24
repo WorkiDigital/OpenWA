@@ -220,6 +220,11 @@ func (s *Session) startPairing(ctx context.Context) error {
 				s.setAuth(AuthSnapshot{State: "open", Paired: true})
 			case "timeout":
 				s.setAuth(AuthSnapshot{State: "logged_out", Paired: false})
+			default:
+				// Pairing failed (outdated client, unexpected state...): log why and
+				// leave "connecting" so the UI can offer to pair again.
+				s.log.Error("pairing failed", "event", evt.Event, "error", evt.Error)
+				s.setAuth(AuthSnapshot{State: "logged_out", Paired: false})
 			}
 		}
 	}()
