@@ -14,20 +14,57 @@ export type OpenCall = {
   close: () => void;
 };
 
+const MIC_TIMEOUT_MS = 15_000;
+
+const stopTracks = (stream: MediaStream) => stream.getTracks().forEach((t) => t.stop());
+
+/**
+ * Opens the microphone before a call is placed or accepted, so nobody's phone
+ * rings for a call this computer cannot speak on. Some audio drivers never
+ * answer getUserMedia, hence the timeout.
+ */
+export const getMic = (micDeviceId: string | null): Promise<MediaStream> =>
+  new Promise((resolve, reject) => {
+    let expired = false;
+    const timer = setTimeout(() => {
+      expired = true;
+      reject(
+        new Error(
+          "O computador não liberou o microfone. Feche outros programas que usam o microfone, reinicie o navegador e tente de novo.",
+        ),
+      );
+    }, MIC_TIMEOUT_MS);
+    navigator.mediaDevices
+      .getUserMedia({ audio: micDeviceId ? { deviceId: { exact: micDeviceId } } : true })
+      .then(
+        (stream) => {
+          clearTimeout(timer);
+          if (expired) stopTracks(stream);
+          else resolve(stream);
+        },
+        (e: Error) => {
+          clearTimeout(timer);
+          reject(new Error(`Não foi possível abrir o microfone (${e.name}).`));
+        },
+      );
+  });
+
 export const openCall = async (
   sid: string,
   callId: string,
-  micDeviceId: string | null,
+  micStream: MediaStream,
 ): Promise<OpenCall> => {
-  const micStream = await navigator.mediaDevices.getUserMedia({
-    audio: micDeviceId ? { deviceId: { exact: micDeviceId } } : true,
-  });
-
   const scheme = location.protocol === "https:" ? "wss" : "ws";
   const ws = new WebSocket(
     `${scheme}://${location.host}/api/sessions/${sid}/calls/${callId}/audio?clientId=${encodeURIComponent(getClientId())}`,
   );
   ws.binaryType = "arraybuffer";
+  // Listen right away: the socket can open while the audio worklets are loading.
+  const opened = new Promise<void>((resolve, reject) => {
+    ws.onopen = () => resolve();
+    ws.onerror = () => reject(new Error("Falha ao conectar o áudio da ligação."));
+  });
+  opened.catch(() => {});
 
   const ctx = new AudioContext({ sampleRate: SAMPLE_RATE });
   await ctx.audioWorklet.addModule(CAPTURE_WORKLET_URL);
@@ -49,14 +86,13 @@ export const openCall = async (
     playbackNode.port.postMessage(int16LEToFloat32(e.data));
   };
 
-  await new Promise<void>((resolve, reject) => {
-    ws.onopen = () => resolve();
-    ws.onerror = () => {
-      micStream.getTracks().forEach((t) => t.stop());
-      void ctx.close();
-      reject(new Error("Falha ao conectar o áudio da ligação."));
-    };
-  });
+  try {
+    await opened;
+  } catch (e) {
+    stopTracks(micStream);
+    void ctx.close();
+    throw e;
+  }
 
   return {
     micStream,
