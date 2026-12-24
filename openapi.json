@@ -2312,6 +2312,82 @@
         ]
       }
     },
+    "/api/sessions/{sessionId}/zernio/sync-history": {
+      "post": {
+        "description": "One-off backfill: walks every conversation this Zernio account already holds on WhatsApp and every message in each, storing them exactly as a live inbound/outbound message would be (so they appear in GET :sessionId/chats and the dashboard). Never runs on its own — only this call triggers it. Synchronous: bounded to 200 conversations / 2000 messages, `truncated: true` when either cap was hit (oldest history is what gets left out, since Zernio lists newest first).",
+        "operationId": "SessionController_syncZernioHistory",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "description": "Session ID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "History import finished (or ran out of its message/conversation budget — see `truncated`)."
+          },
+          "400": {
+            "description": "Not a Zernio-engine session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The API key is missing, unknown, revoked, or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The API key's role, session or chat scope, capability blocklist, or IP allow-list does not allow this operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Session not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The session is not connected: an engine exists for it but is not `ready`, meaning disconnected, reconnecting, or still initializing, so the request never reached WhatsApp. Wait for `ready` and retry. A send whose first attempt had already run when the session left `ready` (or WhatsApp Web reloaded its page) is the exception: it answers a `409` with no `code` that says the message may or may not have been sent, so check the chat before sending it again (a retry with the same `Idempotency-Key` answers `IDEMPOTENCY_OUTCOME_UNKNOWN`). A session that was never started answers `400` instead, and the session lifecycle routes answer `409` for a conflicting state rather than this. One window answers this while the session still reads `ready`: WhatsApp Web periodically reloads its own page and the engine re-injects into it, and until it has the answer is a `409` naming the reload, with `code` `ENGINE_PAGE_RELOADING` and `retryAfterSeconds`. That takes seconds on most reloads and can take a few minutes, and no event marks its end: ask again at that interval.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Import a Zernio session's pre-existing WhatsApp history into the gateway",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
     "/api/sessions/{sessionId}/chats/read": {
       "post": {
         "operationId": "SessionController_markChatRead",
@@ -6255,6 +6331,127 @@
         ]
       }
     },
+    "/api/sessions/{sessionId}/messages/send-interactive": {
+      "post": {
+        "operationId": "MessageController_sendInteractive",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "description": "Session ID",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional. Makes the send safe to retry: within 24 hours, a retry with the same key and body replays the first response (marked `Idempotent-Replayed: true`) instead of sending again. 1-255 visible ASCII characters, unique per session and API key. While the first request runs a retry gets 409 `IDEMPOTENCY_KEY_IN_PROGRESS`; after a failure that may have sent the message it gets 409 `IDEMPOTENCY_OUTCOME_UNKNOWN`. A 4xx or 501 refusal, or a 503 the database answered, before the engine call frees the key. Errors from an engine send keep it taken whatever their HTTP status, including 409, unless the engine proves that nothing was sent: a transport failure or a not-ready 409 before the message was handed over (the session not ready, WhatsApp Web reloading its page, or a Baileys connection replaced or stopped meanwhile), a WhatsApp rate limit, media it could not fetch, a sticker it could not read or convert (on whatsapp-web.js, one that is neither an image nor a video, or a video its host could not convert), a quoted, replied-to or forwarded message it does not hold (on Baileys, or holds under another chat), a send the engine cannot make (a 501), or, on Baileys, a preview image it could not read, a media upload that WhatsApp's media host refused, or a recipient WhatsApp reports as not registered.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendInteractiveDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Interactive message sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Baileys rejects a phone number reported as unregistered. The request was rejected before anything was sent. Among the causes: the recipient could not be addressed — WhatsApp reports no deliverable id for that `chatId`, which is how it says the number is not on WhatsApp — as well as body validation and a session that is not active.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The API key is missing, unknown, revoked, or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The API key's role, session or chat scope, capability blocklist, or IP allow-list does not allow this operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The session is not connected: an engine exists for it but is not `ready`, meaning disconnected, reconnecting, or still initializing, so the request never reached WhatsApp. Wait for `ready` and retry. A send whose first attempt had already run when the session left `ready` (or WhatsApp Web reloaded its page) is the exception: it answers a `409` with no `code` that says the message may or may not have been sent, so check the chat before sending it again (a retry with the same `Idempotency-Key` answers `IDEMPOTENCY_OUTCOME_UNKNOWN`). A session that was never started answers `400` instead, and the session lifecycle routes answer `409` for a conflicting state rather than this. One window answers this while the session still reads `ready`: WhatsApp Web periodically reloads its own page and the engine re-injects into it, and until it has the answer is a `409` naming the reload, with `code` `ENGINE_PAGE_RELOADING` and `retryAfterSeconds`. That takes seconds on most reloads and can take a few minutes, and no event marks its end: ask again at that interval.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`IDEMPOTENCY_KEY_REUSED`: the Idempotency-Key was already used with a different route or body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "The session engine has no interactive send (use ENGINE_TYPE=baileys)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Baileys could not complete the recipient lookup within the request budget. On send routes, no message was handed to WhatsApp for this lookup failure. On Baileys, also when WhatsApp rate-limits the request (code 429: nothing was sent, and a keyed send frees its `Idempotency-Key`), times out a query it awaits (code 408: the outcome is not proven, and a keyed send keeps its `Idempotency-Key` taken), or the connection closes before the message is written (nothing was sent, and a keyed send frees its `Idempotency-Key`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Send interactive buttons or a list (unofficial, Baileys engine only)",
+        "tags": [
+          "messages"
+        ]
+      }
+    },
     "/api/sessions/{sessionId}/messages/reply": {
       "post": {
         "operationId": "MessageController_reply",
@@ -8477,6 +8674,80 @@
         "summary": "Delete a template",
         "tags": [
           "templates"
+        ]
+      }
+    },
+    "/api/zernio-webhook/{sessionId}": {
+      "post": {
+        "operationId": "ZernioWebhookController_receive",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "description": "The Zernio-engine session this delivery belongs to.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Delivery verified and handed to the session."
+          },
+          "400": {
+            "description": "Body did not parse as JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing/invalid signature, or the session has no webhook secret configured.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The API key's role, session or chat scope, capability blocklist, or IP allow-list does not allow this operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such session, or it does not run the Zernio engine.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Verified, but the session has no live Zernio engine right now — retry later.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "zernio"
         ]
       }
     },
@@ -20382,6 +20653,18 @@
               }
             ]
           },
+          "engine": {
+            "type": "string",
+            "description": "This session's engine: 'whatsapp-web.js' or 'baileys' for an ordinary (unofficial) session, or 'zernio' for one that sends through the official Meta WhatsApp Cloud API via Zernio (see docs/33-zernio-official-engine.md). Absent for every session created before this field existed, which all run the deployment's ENGINE_TYPE. Read from the session's own `config.engine`; no other part of `config` (in particular, a Zernio session's API key) is ever exposed by this or any other response.",
+            "example": "zernio",
+            "nullable": true
+          },
+          "zernioWebhookUrl": {
+            "type": "string",
+            "description": "Present only when `engine` is 'zernio': the URL registered (or to be registered by hand — see docs/33-zernio-official-engine.md) as this session's Zernio inbound webhook. Absolute when BASE_URL is set, otherwise a relative path the operator prepends with their own host. Never the secret Zernio signs deliveries with — that stays in config.zernioWebhookSecret, never returned.",
+            "example": "https://api.example.com/api/zernio-webhook/3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "nullable": true
+          },
           "engineLoaded": {
             "type": "boolean",
             "description": "Whether the gateway currently holds a live engine for this session: an engine in the answering process or, in a multi-node deployment, a live claim by the node running the session. `status` alone does not imply it: a `disconnected` session keeps its engine for the duration of an automatic reconnect backoff, while a session stopped through `POST /sessions/:sessionId/stop` carries the same status with no engine. On the node running the session, `true` means `stop`, `logout` and `force-kill` can act and `start` answers 400; `false` means `start` can act and `logout` and `force-kill` answer 400, while `stop` still answers 200 and records the stop, so the session stays down across a restart until the next start. For a session another node runs, request routing (NODE_URL set on every node) forwards the lifecycle routes to that node, where they act; without routing, only that node can act on it, and any other node answers 409 to `start` and `stop` and 400 to `logout` and `force-kill`. Derived per request from live state, so it is never persisted and never historical.",
@@ -22328,6 +22611,152 @@
           "chatId",
           "name",
           "options"
+        ]
+      },
+      "InteractiveButtonDto": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "reply",
+              "url",
+              "call",
+              "copy"
+            ],
+            "description": "reply = quick reply; url = open link; call = phone call; copy = copy code"
+          },
+          "text": {
+            "type": "string",
+            "description": "Button label",
+            "maxLength": 25
+          },
+          "id": {
+            "type": "string",
+            "description": "Id returned when tapped (type reply)",
+            "maxLength": 256
+          },
+          "url": {
+            "type": "string",
+            "description": "Link (type url)"
+          },
+          "phone": {
+            "type": "string",
+            "description": "Phone with country code (type call)"
+          },
+          "code": {
+            "type": "string",
+            "description": "Code copied to the clipboard (type copy), e.g. a Pix key"
+          }
+        },
+        "required": [
+          "type",
+          "text"
+        ]
+      },
+      "InteractiveListRowDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 24
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 72
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ]
+      },
+      "InteractiveListSectionDto": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 24
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InteractiveListRowDto"
+            }
+          }
+        },
+        "required": [
+          "rows"
+        ]
+      },
+      "InteractiveListDto": {
+        "type": "object",
+        "properties": {
+          "buttonText": {
+            "type": "string",
+            "description": "Label of the button that opens the list",
+            "maxLength": 20
+          },
+          "sections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InteractiveListSectionDto"
+            }
+          }
+        },
+        "required": [
+          "buttonText",
+          "sections"
+        ]
+      },
+      "SendInteractiveDto": {
+        "type": "object",
+        "properties": {
+          "chatId": {
+            "type": "string",
+            "description": "Chat ID (e.g. 628123456789@c.us)",
+            "maxLength": 255
+          },
+          "text": {
+            "type": "string",
+            "description": "Message text",
+            "maxLength": 1024
+          },
+          "title": {
+            "type": "string",
+            "description": "Bold header line",
+            "maxLength": 60
+          },
+          "footer": {
+            "type": "string",
+            "description": "Grey footer line",
+            "maxLength": 60
+          },
+          "buttons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InteractiveButtonDto"
+            }
+          },
+          "list": {
+            "$ref": "#/components/schemas/InteractiveListDto"
+          },
+          "variant": {
+            "type": "string",
+            "enum": [
+              "native",
+              "viewonce"
+            ],
+            "description": "Wire format to try (default native)"
+          }
+        },
+        "required": [
+          "chatId",
+          "text"
         ]
       },
       "ReplyMessageDto": {

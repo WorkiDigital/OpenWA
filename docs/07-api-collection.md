@@ -538,6 +538,30 @@ curl -X POST "$BASE/api/sessions/$SESSION_ID/messages/send-poll" \
   -d '{ "chatId": "1203630000@g.us", "name": "Where should we meet?", "options": ["Park", "Beach", "Downtown"] }'
 ```
 
+#### POST /api/sessions/:sessionId/messages/send-interactive
+
+Send buttons or a list (Baileys engine only; unofficial, rendering varies by device). Full field table in the API specification.
+
+```bash
+# Link button
+curl -X POST "$BASE/api/sessions/$SESSION_ID/messages/send-interactive" \
+  -H "X-API-Key: $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "chatId": "5585999999999@c.us", "text": "Visit our page", "buttons": [{ "type": "url", "text": "Open site", "url": "https://example.com" }] }'
+
+# Reply buttons
+curl -X POST "$BASE/api/sessions/$SESSION_ID/messages/send-interactive" \
+  -H "X-API-Key: $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "chatId": "5585999999999@c.us", "text": "How can we help?", "buttons": [{ "type": "reply", "id": "sales", "text": "Talk to sales" }] }'
+
+# List
+curl -X POST "$BASE/api/sessions/$SESSION_ID/messages/send-interactive" \
+  -H "X-API-Key: $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "chatId": "5585999999999@c.us", "text": "See our plans", "list": { "buttonText": "View options", "sections": [{ "rows": [{ "id": "basic", "title": "Basic plan" }] }] } }'
+```
+
 #### POST /api/sessions/:sessionId/messages/reply
 
 Reply to a message, quoting a prior one.

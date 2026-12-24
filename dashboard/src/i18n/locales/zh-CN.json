@@ -7,7 +7,7 @@
     "requestTimeout": "网关未及时响应。更改可能仍已应用：重试前请先检查。"
   },
   "common": {
-    "appName": "OpenWA",
+    "appName": "Zappro",
     "updateAvailable": "v{{version}} 已发布",
     "loading": "正在加载...",
     "cancel": "取消",
@@ -686,7 +686,7 @@
       "tos_block": "被 WhatsApp 封禁",
       "proxy_block": "连接被阻止",
       "passkey_required": "需要通行密钥",
-      "passkey_required_note": "WhatsApp 要求使用通行密钥来完成此设备的关联。OpenWA 无法响应该请求，因此使用新的代码重试也无法完成关联。",
+      "passkey_required_note": "WhatsApp 要求使用通行密钥来完成此设备的关联。Zappro 无法响应该请求，因此使用新的代码重试也无法完成关联。",
       "until": "至 {{date}}"
     },
     "zernioHistorySync": {
@@ -1166,7 +1166,7 @@
     "zeroMessages": "零消息发送",
     "noSession": {
       "title": "没有已连接的 WhatsApp 会话。",
-      "desc": "要检查电话号码，OpenWA 至少需要一个已通过验证的会话。",
+      "desc": "要检查电话号码，Zappro 至少需要一个已通过验证的会话。",
       "goToSessions": "前往会话"
     },
     "tabs": {
@@ -1291,7 +1291,7 @@
       "postgres": "PostgreSQL",
       "postgresDesc": "适用于生产的数据库",
       "useBuiltIn": "使用内置 PostgreSQL 容器",
-      "builtInDesc": "OpenWA 将为你管理 PostgreSQL 容器",
+      "builtInDesc": "Zappro 将为你管理 PostgreSQL 容器",
       "dbName": "数据库名称",
       "schema": "模式",
       "schemaDesc": "PostgreSQL 模式（SQLite 忽略）。默认为 'public'。该模式必须已存在。",
@@ -1326,7 +1326,7 @@
       "enable": "启用 Redis",
       "enableDesc": "用于缓存、BullMQ 队列、限流计数器和多节点 WebSocket 分发",
       "useBuiltIn": "使用内置 Redis 容器",
-      "builtInDesc": "OpenWA 将为你管理 Redis 容器",
+      "builtInDesc": "Zappro 将为你管理 Redis 容器",
       "queueTitle": "启用 BullMQ 队列系统",
       "queueDesc": "使用消息队列可靠地投递消息和 Webhook",
       "statsTitle": "队列统计",
@@ -1348,7 +1348,7 @@
       "s3": "Amazon S3",
       "s3Desc": "云存储（兼容 S3）",
       "useBuiltIn": "使用内置 MinIO 容器",
-      "builtInDesc": "OpenWA 将为你管理 MinIO（兼容 S3）容器",
+      "builtInDesc": "Zappro 将为你管理 MinIO（兼容 S3）容器",
       "storagePath": "存储路径",
       "bucket": "存储桶名称",
       "region": "区域",
@@ -1407,7 +1407,7 @@
       "importFailed": "无法导入数据",
       "importOk": "数据已导入",
       "importConfirm": "导入操作将用备份数据替换（REPLACE）当前所有数据（{{rows}} 行）。此操作无法撤销。是否继续？",
-      "invalidFile": "该文件不是有效的 OpenWA 数据备份。",
+      "invalidFile": "该文件不是有效的 Zappro 数据备份。",
       "importTooLarge": "备份超出请求大小限制。请在服务器上调高 BODY_SIZE_LIMIT 后重试。",
       "importStopped": "导入期间服务器已停止，导入已回滚，数据未发生变化。服务器恢复运行后，请重新导入同一文件。",
       "importUnknown": "导入结果未知"
@@ -1443,7 +1443,7 @@
     "uninstallConfirm": "卸载“{{name}}”？这将删除其文件。",
     "empty": {
       "title": "未找到插件",
-      "description": "安装插件以扩展 OpenWA 功能"
+      "description": "安装插件以扩展 Zappro 功能"
     },
     "config": {
       "title": "配置 {{name}}",
@@ -1466,7 +1466,7 @@
       "trustWarning": "插件以网关进程的完整权限运行——沙箱只能隔离崩溃，无法防御恶意代码。请只安装你信任的插件。",
       "choose": "选择 .zip 文件…",
       "tooLarge": "文件超过 5 MB 限制。",
-      "catalogHint": "直接从 OpenWA 插件目录安装。.zip 文件由服务器通过 SSRF 防护获取，然后经过验证并在沙箱中运行。",
+      "catalogHint": "直接从 Zappro 插件目录安装。.zip 文件由服务器通过 SSRF 防护获取，然后经过验证并在沙箱中运行。",
       "catalogTeaser": "在找插件吗？",
       "catalogTeaserSuffix": "浏览官方市场。",
       "tabCatalog": "目录",
