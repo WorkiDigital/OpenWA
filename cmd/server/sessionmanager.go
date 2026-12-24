@@ -13,6 +13,8 @@ import (
 )
 
 type SessionManager struct {
+	recordingsDir string
+
 	appCtx    context.Context
 	container *sqlstore.Container
 	broker    *Broker

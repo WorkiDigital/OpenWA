@@ -9,6 +9,7 @@ import (
 
 	"wacalls/internal/voip/core"
 
+	"github.com/coder/websocket"
 	"go.mau.fi/whatsmeow/types"
 )
 
@@ -21,7 +22,9 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("POST /api/sessions/{sid}/logout", s.handleSessionLogout)
 	mux.HandleFunc("POST /api/sessions/{sid}/pair", s.handleSessionPair)
 	mux.HandleFunc("POST /api/sessions/{sid}/calls", s.handleStartCall)
-	mux.HandleFunc("POST /api/sessions/{sid}/calls/{id}/webrtc", s.handleWebRTC)
+	mux.HandleFunc("GET /api/sessions/{sid}/calls/{id}/audio", s.handleAudio)
+	mux.HandleFunc("GET /gravacoes", s.handleRecordings)
+	mux.HandleFunc("GET /gravacoes/{name}", s.handleRecordingFile)
 	mux.HandleFunc("POST /api/sessions/{sid}/calls/{id}/accept", s.handleAccept)
 	mux.HandleFunc("POST /api/sessions/{sid}/calls/{id}/reject", s.handleReject)
 	mux.HandleFunc("DELETE /api/sessions/{sid}/calls/{id}", s.handleEndCall)
@@ -34,20 +37,7 @@ func (s *server) routes() http.Handler {
 			mux.Handle("/", http.FileServer(http.Dir(s.staticDir)))
 		}
 	}
-	return withCORS(mux)
-}
-
-func withCORS(h http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Client-Id")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
-		if r.Method == http.MethodOptions {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		h.ServeHTTP(w, r)
-	})
+	return s.auth.wrap(mux)
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -127,9 +117,9 @@ func (s *server) handleStartCall(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *server) handleWebRTC(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleAudio(w http.ResponseWriter, r *http.Request) {
 	if sess := s.sessionByID(w, r.PathValue("sid")); sess != nil {
-		s.doWebRTC(sess, w, r)
+		s.doAudio(sess, w, r)
 	}
 }
 
@@ -194,34 +184,27 @@ func (s *server) doStartCall(sess *Session, w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, map[string]any{"call": map[string]string{"callId": callID}})
 }
 
-func (s *server) doWebRTC(sess *Session, w http.ResponseWriter, r *http.Request) {
+func (s *server) doAudio(sess *Session, w http.ResponseWriter, r *http.Request) {
 	callID := r.PathValue("id")
 	ac, ok := sess.reg.get(callID)
 	if !ok {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such call"})
 		return
 	}
-	var body struct {
-		SDPOffer string `json:"sdp_offer"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.SDPOffer == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "sdp_offer required"})
-		return
-	}
-	bridge, answer, err := NewBridge(body.SDPOffer, s.log)
+	conn, err := websocket.Accept(w, r, nil)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-
+	bridge := NewBridge(conn, s.log)
 	bridge.OnBrowserPCM = func(pcm []float32) {
+		ac.rec.write(sideMic, pcm)
 		ac.cm.FeedCapturedPCM(pcm)
 	}
-	bridge.OnTerminalICE = func() {
-		go sess.terminateCall(callID, core.EndCallReasonUserEnded)
+	bridge.OnDisconnect = func() {
+		sess.terminateCall(callID, core.EndCallReasonUserEnded)
 	}
 	sess.setBridge(callID, bridge)
-	writeJSON(w, http.StatusOK, map[string]string{"sdp_answer": answer})
+	bridge.Run()
 }
 
 func (s *server) doAccept(sess *Session, w http.ResponseWriter, r *http.Request) {

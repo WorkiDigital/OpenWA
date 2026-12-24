@@ -9,6 +9,7 @@ import (
 type activeCall struct {
 	cm     *call.CallManager
 	bridge *Bridge
+	rec    *recorder
 }
 
 type callRegistry struct {

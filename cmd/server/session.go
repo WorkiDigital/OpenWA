@@ -50,7 +50,7 @@ func newSession(mgr *SessionManager, id, name string, client *whatsmeow.Client) 
 func (s *Session) createCall(callID string) *call.CallManager {
 	cm := call.NewCallManager(wa.NewSocket(s.client), s.log)
 	s.wireCall(cm, callID)
-	s.reg.add(callID, &activeCall{cm: cm})
+	s.reg.add(callID, &activeCall{cm: cm, rec: newRecorder(s.mgr.recordingsDir, callID, s.log)})
 	return cm
 }
 
@@ -61,6 +61,7 @@ func (s *Session) wireCall(cm *call.CallManager, callID string) {
 			StartedAt: time.Now().UnixMilli(), Status: StatusRinging,
 		})
 		s.mgr.broker.emitIncoming(s.id, c.CallID, c.PeerJid)
+		s.recorderFor(callID).setPeer(c.PeerJid)
 	}
 	cm.OnStateChange = func(c *call.CallInfo) {
 		if c.IsEnded() {
@@ -71,6 +72,11 @@ func (s *Session) wireCall(cm *call.CallManager, callID string) {
 		dir := "outbound"
 		if c.Direction == core.CallDirectionIncoming {
 			dir = "inbound"
+		}
+		wav := s.recorderFor(callID)
+		wav.setPeer(c.PeerJid)
+		if c.StateData.State == core.CallStateActive {
+			wav.activate()
 		}
 		existing, _ := s.mgr.broker.getCall(c.CallID)
 		rec := CallRecord{
@@ -89,16 +95,27 @@ func (s *Session) wireCall(cm *call.CallManager, callID string) {
 	}
 	cm.OnPeerAudio = func(pcm16 []float32) {
 		ac, ok := s.reg.get(callID)
-		if !ok || ac.bridge == nil {
+		if !ok {
 			return
 		}
-		_ = ac.bridge.WritePCM(pcm16)
+		ac.rec.write(sidePeer, pcm16)
+		if ac.bridge != nil {
+			ac.bridge.WritePCM(pcm16)
+		}
 	}
+}
+
+func (s *Session) recorderFor(callID string) *recorder {
+	if ac, ok := s.reg.get(callID); ok {
+		return ac.rec
+	}
+	return nil
 }
 
 func (s *Session) startOutgoing(ctx context.Context, peer types.JID, isVideo bool) (string, error) {
 	callID := signaling.GenerateCallID()
 	cm := s.createCall(callID)
+	s.recorderFor(callID).setPeer(peer.String())
 	if err := cm.StartCall(ctx, callID, peer, isVideo); err != nil {
 		s.removeCall(callID)
 		return "", err
@@ -247,6 +264,7 @@ func (s *Session) removeCall(callID string) {
 	if ac.bridge != nil {
 		ac.bridge.Close()
 	}
+	ac.rec.close()
 }
 
 func (s *Session) terminateCall(callID string, reason core.EndCallReason) {
@@ -263,6 +281,7 @@ func (s *Session) teardownAllCalls() {
 		if ac.bridge != nil {
 			ac.bridge.Close()
 		}
+		ac.rec.close()
 	}
 }
 

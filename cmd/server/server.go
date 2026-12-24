@@ -15,6 +15,9 @@ type server struct {
 	sessions  *SessionManager
 	log       *slog.Logger
 	staticDir string
+
+	auth          *auth
+	recordingsDir string
 }
 
 func openDB(dbPath string) (*sql.DB, error) {
@@ -27,7 +30,7 @@ func openDB(dbPath string) (*sql.DB, error) {
 	return db, nil
 }
 
-func newServer(ctx context.Context, dbPath, staticDir string, maxCalls int, log *slog.Logger) (*server, error) {
+func newServer(ctx context.Context, dbPath, staticDir, recordingsDir, password string, maxCalls int, log *slog.Logger) (*server, error) {
 	db, err := openDB(dbPath)
 	if err != nil {
 		return nil, err
@@ -48,7 +51,9 @@ func newServer(ctx context.Context, dbPath, staticDir string, maxCalls int, log 
 
 	broker := NewBroker()
 	mgr := newSessionManager(ctx, container, broker, store, waLogger, log, maxCalls)
+	mgr.recordingsDir = recordingsDir
 	broker.SnapshotFn = mgr.snapshotEvents
 
-	return &server{broker: broker, sessions: mgr, log: log, staticDir: staticDir}, nil
+	return &server{broker: broker, sessions: mgr, log: log, staticDir: staticDir,
+		auth: &auth{password: password}, recordingsDir: recordingsDir}, nil
 }
