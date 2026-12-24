@@ -2497,6 +2497,83 @@ Send a native WhatsApp poll.
 
 **Errors:** `400` validation failure (option count/length) / session not active / unknown body field · `401` missing/invalid API key · `403` key role below OPERATOR · `404` the `quotedMessageId` could not be resolved (see Quoted sends) · `500` engine error · `409` conflict or engine not ready (retryable) · `501` whatsapp-web.js cannot send a poll to a status or broadcast list (`@broadcast`), nor one with `quotedMessageId` to a channel (`<id>@newsletter`); nothing is sent · `422` the `Idempotency-Key` was already used for a different request (see [Idempotent sends](#idempotent-sends)) · `503` Baileys recipient lookup failed or timed out before the operation was sent, or WhatsApp rate-limited the send (code 429: nothing was sent, the `Idempotency-Key` is freed) or timed out a query it awaits (code 408: the outcome is not proven, the key stays taken), or the connection closed before the message was written (nothing was sent, the `Idempotency-Key` is freed)
 
+#### POST /api/sessions/:sessionId/messages/send-interactive
+
+Send buttons (link, quick reply, call, copy code) or a selection list.
+
+**Auth:** API key (OPERATOR) · **Engines:** Baileys only; other engines return `501`
+
+> **Unofficial.** WhatsApp only documents these for the official Business API. Some devices show nothing or "message not supported". Test before relying on it; `"variant": "viewonce"` is an alternative wire format.
+
+**Request body** — `SendInteractiveDto`
+
+| Field   | Type   | Required | Constraints            | Description                            |
+| ------- | ------ | -------- | ---------------------- | -------------------------------------- |
+| chatId  | string | Yes      | WhatsApp chat id       | Target chat                            |
+| text    | string | Yes      | max 1024               | Message body                           |
+| title   | string | No       | max 60                 | Header line                            |
+| footer  | string | No       | max 60                 | Footer line                            |
+| buttons | array  | No\*     | max 10                 | See the button types below             |
+| list    | object | No\*     | max 10 rows in total   | `buttonText` (max 20) and `sections[]` |
+| variant | string | No       | `native` or `viewonce` | Wire format, default `native`          |
+
+\* At least one of `buttons` or `list` is required. A list counts as one of the 10 buttons.
+
+| Button `type` | Required fields        |
+| ------------- | ---------------------- |
+| `url`         | `text`, `url` (http/s) |
+| `reply`       | `text`, `id` (unique)  |
+| `call`        | `text`, `phone`        |
+| `copy`        | `text`, `code`         |
+
+Button `text` is limited to 25 characters. List rows take `id`, `title` (max 24) and an optional `description` (max 72).
+
+**Link button**
+
+```json
+{
+  "chatId": "5585999999999@c.us",
+  "text": "Visit our page",
+  "buttons": [{ "type": "url", "text": "Open site", "url": "https://example.com" }]
+}
+```
+
+**Reply buttons**
+
+```json
+{
+  "chatId": "5585999999999@c.us",
+  "text": "How can we help?",
+  "buttons": [
+    { "type": "reply", "id": "sales", "text": "Talk to sales" },
+    { "type": "reply", "id": "support", "text": "Support" }
+  ]
+}
+```
+
+**List**
+
+```json
+{
+  "chatId": "5585999999999@c.us",
+  "text": "See our plans",
+  "list": {
+    "buttonText": "View options",
+    "sections": [
+      {
+        "title": "Plans",
+        "rows": [
+          { "id": "basic", "title": "Basic plan", "description": "To get started" },
+          { "id": "full", "title": "Full plan" }
+        ]
+      }
+    ]
+  }
+}
+```
+
+**Response** `201` — the standard send response (`messageId`, `timestamp`). A tap arrives on the `message.received` webhook as `button: { id, text }`.
+
 #### POST /api/sessions/:sessionId/messages/reply
 
 Reply to a message, quoting a prior message.
