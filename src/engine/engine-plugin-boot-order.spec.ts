@@ -273,7 +273,7 @@ describe('EngineFactory and PluginStorageService PostgreSQL boot order', () => {
         .getAvailableEngines()
         .map(e => e.id)
         .sort(),
-    ).toEqual(['baileys', 'whatsapp-web.js']);
+    ).toEqual(['baileys', 'whatsapp-web.js', 'zernio']);
     expect(loader.isPluginEnabled('baileys')).toBe(true);
 
     await moduleRef.close();
