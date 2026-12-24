@@ -7,6 +7,8 @@ Este fork adiciona ao OpenWA o envio de **botões e listas interativas** (native
 - `POST /api/sessions/{sessionId}/messages/send-interactive`: botões de resposta rápida, link, ligação,
   copiar código (Pix) e lista de opções. Corpo: `chatId`, `text`, `title?`, `footer?`, `buttons?`, `list?`,
   `variant?` (`native` ou `viewonce`).
+- Lista sozinha (sem `buttons` e sem `variant`) sai no formato clássico (`listMessage`), que aparece no
+  celular. Misturada com botões ou com `viewonce`, sai em native flow e pode não aparecer.
 - O clique do cliente já chega no webhook `message.received` como `button: { id, text }` (recurso original do OpenWA).
 
 Arquivos: `src/engine/adapters/baileys-interactive.ts` (montagem da mensagem),

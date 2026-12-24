@@ -540,7 +540,7 @@ curl -X POST "$BASE/api/sessions/$SESSION_ID/messages/send-poll" \
 
 #### POST /api/sessions/:sessionId/messages/send-interactive
 
-Send buttons or a list (Baileys engine only; unofficial, rendering varies by device). Full field table in the API specification.
+Send buttons or a list (Baileys engine only; unofficial, rendering varies by device). Full field table in the API specification. For lists, send `list` alone (no `buttons`, no `variant`) so the classic format is used.
 
 ```bash
 # Link button

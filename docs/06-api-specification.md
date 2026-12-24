@@ -2572,6 +2572,8 @@ Button `text` is limited to 25 characters. List rows take `id`, `title` (max 24)
 }
 ```
 
+**List format.** A list sent without `buttons` uses the classic `listMessage` format, which displays on more devices than the native-flow list (confirmed on a real phone). A list combined with `buttons`, or sent with `"variant": "viewonce"`, uses the native-flow format, where the list may not be shown. Prefer sending a list on its own, without `variant`.
+
 **Response** `201` — the standard send response (`messageId`, `timestamp`). A tap arrives on the `message.received` webhook as `button: { id, text }`.
 
 #### POST /api/sessions/:sessionId/messages/reply
