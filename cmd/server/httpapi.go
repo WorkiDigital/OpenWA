@@ -10,7 +10,6 @@ import (
 	"wacalls/internal/voip/core"
 
 	"github.com/coder/websocket"
-	"go.mau.fi/whatsmeow/types"
 )
 
 func (s *server) routes() http.Handler {
@@ -171,7 +170,11 @@ func (s *server) doStartCall(sess *Session, w http.ResponseWriter, r *http.Reque
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "max concurrent calls"})
 		return
 	}
-	peer := types.NewJID(normalizePhone(body.Phone), types.DefaultUserServer)
+	peer, err := sess.resolvePeer(r.Context(), normalizePhone(body.Phone))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
 
 	callID, err := sess.startOutgoing(r.Context(), peer, false)
 	if err != nil {
@@ -182,6 +185,7 @@ func (s *server) doStartCall(sess *Session, w http.ResponseWriter, r *http.Reque
 		SessionID: sess.id, CallID: callID, Owner: &owner, Direction: "outbound", Peer: peer.String(),
 		StartedAt: time.Now().UnixMilli(), Status: StatusRinging,
 	})
+	s.expireRinging(sess, callID, ringTimeout)
 	writeJSON(w, http.StatusOK, map[string]any{"call": map[string]string{"callId": callID}})
 }
 
