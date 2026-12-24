@@ -170,14 +170,6 @@ test('the main content clips sideways overflow without becoming a scroll contain
   assert.equal(decl(main.body, 'overflow-x'), 'clip');
 });
 
-test('the collapse icon is mirrored once, by the icon Layout.tsx picks', () => {
-  assert.match(tsx, /isRtl \?\s*\(?\s*<PanelRightClose/, 'Layout.tsx no longer swaps the collapse icon for RTL');
-  assert.match(tsx, /isRtl \?\s*\(?\s*<PanelRightOpen/, 'Layout.tsx no longer swaps the expand icon for RTL');
-  for (const r of all.filter(r => r.selectors.some(s => s.includes('.collapse-toggle') && s.includes('svg')))) {
-    assert.equal(decl(r.body, 'transform'), undefined, `${r.selectors.join(', ')} flips the icon again`);
-  }
-});
-
 // The collapse toggle sits in the header row, pushed to its end by a logical margin, not on the sidebar edge, so it
 // follows the page direction by itself. A physical offset or an absolute position would need an RTL mirror again, and
 // a heavier rule that set `right` once won over that mirror and pushed the RTL toggle half off the screen.

@@ -136,11 +136,3 @@ test('an expanded sidebar row carries its whole text in its title', () => {
     assert.equal(button.getAttribute('title'), button.getAttribute('aria-label'));
   }
 });
-
-test('a collapsed sidebar keeps the titles its icons depend on', () => {
-  const sidebar = renderSidebar();
-  const expanded = names(sidebar);
-  rtl.fireEvent.click(sidebar.querySelector('.collapse-toggle')!);
-  assert.ok(sidebar.querySelector('.sidebar.collapsed'), 'the sidebar did not collapse');
-  assert.deepEqual(names(sidebar), expanded);
-});

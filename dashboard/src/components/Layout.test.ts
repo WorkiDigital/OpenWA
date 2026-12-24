@@ -118,30 +118,17 @@ test('the theme button can return to following the system', () => {
   assert.equal(localStorage.getItem('openwa_theme'), 'system');
 });
 
-// Collapsing is a desktop preference: the phone drawer has no collapse control, so a flag left over from a wider
-// window must not strip its labels, and the window widening again must find the preference where it was left.
-test('a collapsed sidebar shows its labels in the phone drawer and collapses again on desktop', () => {
+// The desktop menu runs across the top, so it has no control that would collapse it into a column.
+test('the desktop menu has no collapse control and the phone drawer closes when the window widens', () => {
   try {
     const { container } = renderLayout();
     const sidebar = container.querySelector('aside.sidebar')!;
-    rtl.fireEvent.click(container.querySelector('.collapse-toggle')!);
-    assert.ok(sidebar.classList.contains('collapsed'));
-    assert.equal(container.querySelectorAll('.nav-item span').length, 0, 'the collapsed desktop sidebar shows labels');
+    assert.equal(container.querySelector('.collapse-toggle'), null);
 
     resizeTo(500);
-    assert.ok(sidebar.classList.contains('mobile'));
-    assert.ok(!sidebar.classList.contains('collapsed'), 'the phone drawer kept the collapsed class');
-    const labels = Array.from(container.querySelectorAll('.nav-item')).map(item => item.textContent);
-    assert.ok(labels.length > 0 && labels.every(label => label), `the drawer entries read ${JSON.stringify(labels)}`);
-    assert.ok(container.querySelector('.sidebar-brand'), 'the drawer has no brand');
-    assert.equal(container.querySelector('.logout-btn')!.textContent, 'Logout');
-    assert.ok(!container.querySelector('main')!.classList.contains('expanded'));
-
-    // A drawer left open closes when the window widens, so narrowing it again does not bring back the overlay.
     rtl.fireEvent.click(container.querySelector('.mobile-menu-btn')!);
     assert.ok(sidebar.classList.contains('open'));
     resizeTo(1024);
-    assert.ok(sidebar.classList.contains('collapsed'), 'the desktop preference was lost');
     assert.ok(!sidebar.classList.contains('open'), 'the drawer stayed open on desktop');
   } finally {
     resizeTo(1024);

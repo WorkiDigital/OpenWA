@@ -19,16 +19,12 @@ import {
   Monitor,
   Menu,
   X,
-  PanelLeftClose,
-  PanelLeftOpen,
-  PanelRightClose,
-  PanelRightOpen,
   Languages,
   UserCheck,
 } from 'lucide-react';
 import { useTheme } from '../hooks/useTheme';
 import { useRole, type UserRole } from '../hooks/useRole';
-import { languageOptions, resolveSupportedLanguage, rtlLanguages, type SupportedLanguage } from '../i18n';
+import { languageOptions, resolveSupportedLanguage, type SupportedLanguage } from '../i18n';
 import { healthApi, infraApi } from '../services/api';
 import { isComposingKey } from '../utils/composition';
 import { canAccessDashboardPage, type DashboardPagePath } from '../utils/dashboardAccess';
@@ -44,14 +40,14 @@ const allNavItems = [
   { to: '/', icon: LayoutDashboard, key: 'dashboard' as const, adminOnly: false },
   { to: '/sessions', icon: Smartphone, key: 'sessions' as const, adminOnly: false },
   { to: '/chats', icon: MessageSquare, key: 'chats' as const, adminOnly: false },
+  { to: '/templates', icon: ClipboardList, key: 'templates' as const, adminOnly: false },
+  { to: '/message-tester', icon: Send, key: 'messageTester' as const, adminOnly: false },
   { to: '/number-checker', icon: UserCheck, key: 'numberChecker' as const, adminOnly: false },
   { to: '/webhooks', icon: Webhook, key: 'webhooks' as const, adminOnly: false },
-  { to: '/templates', icon: ClipboardList, key: 'templates' as const, adminOnly: false },
   { to: '/api-keys', icon: Key, key: 'apiKeys' as const, adminOnly: true, unscopedOnly: true },
-  { to: '/message-tester', icon: Send, key: 'messageTester' as const, adminOnly: false },
+  { to: '/plugins', icon: Puzzle, key: 'plugins' as const, adminOnly: true, unscopedOnly: true },
   // Backend /infra/* is ADMIN-only; hide the nav item from non-admins (UX + defense-in-depth).
   { to: '/infrastructure', icon: Server, key: 'infrastructure' as const, adminOnly: true, unscopedOnly: true },
-  { to: '/plugins', icon: Puzzle, key: 'plugins' as const, adminOnly: true, unscopedOnly: true },
   // Backend /audit is ADMIN-only too.
   { to: '/logs', icon: FileText, key: 'logs' as const, adminOnly: true },
 ];
@@ -87,12 +83,10 @@ export function Layout({ onLogout, userRole }: LayoutProps) {
       canAccessDashboardPage(item.to as DashboardPagePath, deniedPermissions),
   );
 
-  const [isCollapsed, setIsCollapsed] = useState(false);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [isMobile, setIsMobile] = useState(() => window.matchMedia(MOBILE_QUERY).matches);
-  // Collapsing is a desktop preference: the phone drawer has no collapse control, so it never renders collapsed,
-  // and the flag stays as it was for when the window widens again.
-  const collapsed = isCollapsed && !isMobile;
+  // The menu runs across the top on desktop, so there is no column to collapse.
+  const collapsed = false;
   // Show the build-time version immediately, then replace it with the live running version from the
   // backend so a stale-built bundle can't display the wrong number. Falls back silently on error.
   const [version, setVersion] = useState(__APP_VERSION__);
@@ -217,8 +211,6 @@ export function Layout({ onLogout, userRole }: LayoutProps) {
       window.removeEventListener('keydown', closeOnEscape, true);
     };
   }, [isLanguageMenuOpen]);
-
-  const toggleCollapse = () => setIsCollapsed(!isCollapsed);
   const toggleMobile = () => setIsMobileOpen(!isMobileOpen);
 
   const currentLang = resolveSupportedLanguage(i18n.resolvedLanguage || i18n.language);
@@ -229,7 +221,6 @@ export function Layout({ onLogout, userRole }: LayoutProps) {
     languageButtonRef.current?.focus();
     void i18n.changeLanguage(language);
   };
-  const isRtl = rtlLanguages.includes(currentLang);
 
   return (
     <div className={`layout ${isMobile ? 'phone' : 'desktop'}`}>
@@ -281,28 +272,6 @@ export function Layout({ onLogout, userRole }: LayoutProps) {
                 </a>
               )}
             </div>
-          )}
-          {/* At the end of the header row, or under the logo on the collapsed rail. The icon is picked for the
-              reading direction, so the panel side follows the mirrored layout. */}
-          {!isMobile && (
-            <button
-              className="collapse-toggle"
-              onClick={toggleCollapse}
-              title={isCollapsed ? t('common.expand') : t('common.collapse')}
-              aria-label={isCollapsed ? t('common.expand') : t('common.collapse')}
-            >
-              {isCollapsed ? (
-                isRtl ? (
-                  <PanelRightOpen size={20} />
-                ) : (
-                  <PanelLeftOpen size={20} />
-                )
-              ) : isRtl ? (
-                <PanelRightClose size={20} />
-              ) : (
-                <PanelLeftClose size={20} />
-              )}
-            </button>
           )}
         </div>
 
