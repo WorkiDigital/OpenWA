@@ -1987,6 +1987,30 @@ describe('SessionService', () => {
     });
   });
 
+  describe('boot auto-start of a session without local credentials', () => {
+    const runAutoStart = async (config: Record<string, unknown>) => {
+      const session = createMockSession({ phone: '628111222333', config });
+      (repository.find as jest.Mock).mockResolvedValueOnce([session]).mockResolvedValueOnce([]);
+      (repository.findOne as jest.Mock).mockResolvedValue(session);
+      (repository.update as jest.Mock).mockResolvedValue({ affected: 1 });
+      engineFactory.hasAuthCredentials.mockReturnValue(false);
+
+      await (service as unknown as { autoStartSessions(): Promise<void> }).autoStartSessions();
+    };
+
+    it('starts a Zernio session, which logs in with the API key in its config', async () => {
+      await runAutoStart({ engine: 'zernio', zernioAccountId: 'acc', zernioApiKey: 'key' });
+
+      expect(engineFactory.create).toHaveBeenCalled();
+    });
+
+    it('still skips a linked-device session whose credentials are missing', async () => {
+      await runAutoStart({});
+
+      expect(engineFactory.create).not.toHaveBeenCalled();
+    });
+  });
+
   // ── ownership claim lifecycle (multi-node) ────────────────────────
 
   describe('ownership release', () => {

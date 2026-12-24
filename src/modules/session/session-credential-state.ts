@@ -43,6 +43,14 @@ export function credentialState(
   return local === recorded ? 'current' : 'superseded';
 }
 
+/**
+ * Whether the session logs in with credentials kept on this node. A Zernio session does not: it talks to the Zernio
+ * API with the key in its config, so an empty local auth volume says nothing about whether it can start.
+ */
+export function usesLocalCredentials(row: { config?: Record<string, unknown> | null }): boolean {
+  return row.config?.engine !== 'zernio';
+}
+
 /** True when local credentials exist and are either current or cannot be shown to be superseded. */
 export function hasCurrentCredentials(
   engineFactory: CredentialProbe | undefined,

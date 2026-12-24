@@ -74,7 +74,7 @@ import {
   resolveReconnectConfig,
 } from './session-engine-lifecycle.service';
 import { SessionOwnershipService, normalizeNodeUrl } from './session-ownership.service';
-import { type CredentialState, type CredentialStateRow } from './session-credential-state';
+import { type CredentialState, type CredentialStateRow, usesLocalCredentials } from './session-credential-state';
 import { sessionNotFound } from './session-id.pipe';
 import { paginate, ListOptions, resolveListWindow } from '../../common/utils/paginate';
 import { ListingMemo } from '../../common/utils/listing-memo';
@@ -599,7 +599,7 @@ export class SessionService implements OnModuleDestroy, OnModuleInit, OnApplicat
     const sessions = [...disconnected, ...failed.filter(session => this.isRetryableFailure(session.id))];
 
     const eligible = sessions.filter(session => {
-      if (!session.phone) return true;
+      if (!session.phone || !usesLocalCredentials(session)) return true;
       const credState = this.credentialState(session.id, session);
       if (credState === 'absent') {
         this.logger.warn(
@@ -1477,9 +1477,10 @@ export class SessionService implements OnModuleDestroy, OnModuleInit, OnApplicat
             pairedCredential: true,
             pairedCredentialAt: true,
             connectedAt: true,
+            config: true,
           },
         });
-        if (!row?.phone) return;
+        if (!row?.phone || !usesLocalCredentials(row)) return;
         const credState = this.credentialState(id, row);
         if (credState !== 'absent' && credState !== 'superseded') return;
         if (!explicit || !ownership.ownsPairing(row)) {

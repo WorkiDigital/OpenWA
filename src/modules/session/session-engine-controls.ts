@@ -42,7 +42,7 @@ import { SessionLifecycleFences } from './session-lifecycle-fences';
 import { SessionStatusBroadcaster } from './session-status-broadcaster';
 import type { MessageProjector } from './message-projector.service';
 import { STOP_MOVES, type SessionRows } from './session-row-park';
-import { credentialState, hasCurrentCredentials } from './session-credential-state';
+import { credentialState, hasCurrentCredentials, usesLocalCredentials } from './session-credential-state';
 import { sessionNotFound } from './session-id.pipe';
 // The two pure config resolvers stay exported from the lifecycle module (its export surface is
 // unchanged — session.service re-exports them from there), so this unit imports them back. The
@@ -552,7 +552,7 @@ export class SessionEngineControls {
         throw new BadRequestException('Session is already started');
       }
 
-      if (session.phone && !relink) {
+      if (session.phone && !relink && usesLocalCredentials(session)) {
         const credState = credentialState(this.engineFactory, id, session);
         if (credState === 'absent' || credState === 'superseded') {
           const foreignPairedNode = !(this.host.ownsPairing?.(session) ?? true);
