@@ -444,7 +444,7 @@ function installFetchStub(): void {
     if (method === 'POST' && path === `/api/sessions/${SESSION.id}/messages/send-image`) {
       const send = () =>
         sendImageFails
-          ? jsonResponse({ message: 'boom' }, 500)
+          ? jsonResponse({ message: 'boom' }, 400)
           : jsonResponse({ messageId: sendImageId, timestamp: 1_700_000_100 });
       return sendGate ? sendGate.then(send) : Promise.resolve(send());
     }
@@ -1156,7 +1156,7 @@ test('a draft given back by a refused send stays off the rows of a session enter
   });
 });
 
-test('a refused file send puts its caption back in the field', async () => {
+test('a refused file send puts its file and caption back in the field', async () => {
   const { screen, fireEvent, within, waitFor } = rtl;
   await withSendsRefused('send-document', async () => {
     const { container } = renderChats();
@@ -1167,7 +1167,8 @@ test('a refused file send puts its caption back in the field', async () => {
     fireEvent.change(screen.getByPlaceholderText('Add a caption...'), { target: { value: 'the signed copy' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     await waitFor(() => assert.ok(thread.querySelector('.message-status-icon.failed'), 'the send was not refused'));
-    assert.equal((screen.getByPlaceholderText('Type a message...') as HTMLInputElement).value, 'the signed copy');
+    assert.equal(container.querySelector('.attachment-preview-banner') !== null, true);
+    assert.equal((screen.getByPlaceholderText('Add a caption...') as HTMLInputElement).value, 'the signed copy');
   });
 });
 
@@ -3165,7 +3166,7 @@ test('a failed background refetch keeps the chat list and raises no error', asyn
   assert.ok(!screen.queryByText('Failed to load chats'), 'a failed background refetch raised an error toast');
 });
 
-test('every message for a chat the sidebar does not list refetches the list, and the chat appears', async () => {
+test('a message for a chat the sidebar does not list refetches the list once, and the chat appears with a later list', async () => {
   const { screen, waitFor } = rtl;
   renderChats();
   await screen.findByText('Alice');
@@ -3195,15 +3196,27 @@ test('every message for a chat the sidebar does not list refetches the list, and
     });
   // Each arrival renders before the next, the shape of live traffic.
   const chatsPath = `/api/sessions/${SESSION.id}/chats?limit=1000&offset=0`;
-  for (const [index, id] of ['wamid.dave.1', 'wamid.dave.2', 'wamid.dave.3'].entries()) {
+  receive('wamid.dave.1');
+  await waitFor(() => assert.equal(countFetchCalls('GET', chatsPath), 1, 'an arrival did not refetch'));
+  await flush();
+  // The list still lacks the chat (it holds it under another id), so walking it again for each message would only
+  // spend the gateway's rate limit until the list is due anyway.
+  for (const id of ['wamid.dave.2', 'wamid.dave.3']) {
     receive(id);
-    await waitFor(() => assert.equal(countFetchCalls('GET', chatsPath), index + 1, 'an arrival did not refetch'));
+    await flush();
     await flush();
   }
+  assert.equal(countFetchCalls('GET', chatsPath), 1, 'a chat the refetch still lacked refetched the list again');
 
   chatsResponder = () =>
     Promise.resolve(jsonResponse([{ ...CHAT_2, id: DAVE, name: 'Dave', lastMessage: 'hi' }, CHAT_2, CHAT]));
-  receive('wamid.dave.4');
+  const realDateNow = Date.now;
+  Date.now = () => realDateNow() + 10 * 60_000 + 1_000;
+  try {
+    receive('wamid.dave.4');
+  } finally {
+    Date.now = realDateNow;
+  }
   await screen.findByText('Dave');
 });
 
@@ -4006,39 +4019,42 @@ test('two media downloads in flight do not clobber each other', async () => {
 
   // Hold BOTH responses so the two fetches overlap, then settle them out of order.
   const releaseA = holdMedia(MEDIA_PATH);
-  holdMedia(MEDIA_PATH_2);
+  const releaseB = holdMedia(MEDIA_PATH_2);
+  try {
+    const { container } = renderChats();
+    fireEvent.click(await screen.findByText('Alice'));
+    const thread = container.querySelector('.room-messages') as HTMLElement;
+    await within(thread).findAllByRole('button', { name: /Media/ });
 
-  const { container } = renderChats();
-  fireEvent.click(await screen.findByText('Alice'));
-  const thread = container.querySelector('.room-messages') as HTMLElement;
-  await within(thread).findAllByRole('button', { name: /Media/ });
+    // Addressed by message id, not by position: the thread's ordering is not this test's subject.
+    const buttonFor = (waMessageId: string): HTMLButtonElement =>
+      thread.querySelector(`[data-wa-message-id="${waMessageId}"] .message-media-omitted`) as HTMLButtonElement;
+    const a = buttonFor(OMITTED_MEDIA_MESSAGE.waMessageId as string);
+    const b = buttonFor(OMITTED_MEDIA_MESSAGE_2.waMessageId as string);
 
-  // Addressed by message id, not by position: the thread's ordering is not this test's subject.
-  const buttonFor = (waMessageId: string): HTMLButtonElement =>
-    thread.querySelector(`[data-wa-message-id="${waMessageId}"] .message-media-omitted`) as HTMLButtonElement;
-  const a = buttonFor(OMITTED_MEDIA_MESSAGE.waMessageId as string);
-  const b = buttonFor(OMITTED_MEDIA_MESSAGE_2.waMessageId as string);
+    fireEvent.click(a);
+    fireEvent.click(b);
+    await waitFor(() => {
+      assert.equal(countFetchCalls('GET', MEDIA_PATH), 1, 'A should have been requested');
+      assert.equal(countFetchCalls('GET', MEDIA_PATH_2), 1, 'B should have been requested');
+    });
 
-  fireEvent.click(a);
-  fireEvent.click(b);
-  await waitFor(() => {
-    assert.equal(countFetchCalls('GET', MEDIA_PATH), 1, 'A should have been requested');
-    assert.equal(countFetchCalls('GET', MEDIA_PATH_2), 1, 'B should have been requested');
-  });
+    // Settle A while B is still open.
+    releaseA();
+    await waitFor(() => {
+      assert.equal(createdUrls.length, 1, "A's blob should have been handed to the download link");
+    });
 
-  // Settle A while B is still open.
-  releaseA();
-  await waitFor(() => {
-    assert.equal(createdUrls.length, 1, "A's blob should have been handed to the download link");
-  });
-
-  // B is still fetching, so its button must still be disabled. With a shared slot A's completion
-  // cleared it here and B became clickable again mid-download.
-  assert.equal(
-    buttonFor(OMITTED_MEDIA_MESSAGE_2.waMessageId as string).disabled,
-    true,
-    "B's download was still open — A settling must not re-enable it",
-  );
+    // B is still fetching, so its button must still be disabled. With a shared slot A's completion
+    // cleared it here and B became clickable again mid-download.
+    assert.equal(
+      buttonFor(OMITTED_MEDIA_MESSAGE_2.waMessageId as string).disabled,
+      true,
+      "B's download was still open — A settling must not re-enable it",
+    );
+  } finally {
+    releaseB();
+  }
 });
 
 // ── Paging, and realtime over a paged cache ──────────────────────────────────
@@ -5046,6 +5062,7 @@ const MESSAGE_FEED_EVENTS = [
   'message.revoked',
   'message.edited',
   'status.received',
+  'chat.update',
 ];
 
 /**
@@ -6390,4 +6407,26 @@ test('global search hit scrolls to messages whose waMessageId contains quotes or
   } finally {
     Element.prototype.scrollIntoView = original;
   }
+});
+
+test("after acknowledging '*', dropping and restoring the socket sends a second '*' subscribe frame", async () => {
+  const { waitFor, act } = rtl;
+  const { container } = renderChats();
+  await waitFor(() => assert.equal(selectedSessionId(container), SESSION.id));
+  await waitFor(() => assert.ok(subscribeFrames().some(frame => isSessionFeed(frame) && frame.sessionId === '*')));
+
+  const firstWildcard = subscribeFrames().find(frame => isSessionFeed(frame) && frame.sessionId === '*');
+  assert.ok(firstWildcard, "expected initial '*' subscribe frame");
+  act(() => answerSubscribe(firstWildcard, joined(firstWildcard)));
+
+  const before = subscribeFrames().filter(frame => isSessionFeed(frame) && frame.sessionId === '*').length;
+  act(() => lastSocket()?.receive('disconnect', 'transport close'));
+  act(() => lastSocket()?.receive('connect'));
+
+  await waitFor(() => {
+    const after = subscribeFrames().filter(frame => isSessionFeed(frame) && frame.sessionId === '*').length;
+    assert.equal(after, before + 1, "expected a second '*' subscribe frame after reconnect");
+  });
+  await flush();
+  await flush();
 });

@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { IngressSignatureSpec } from '../../core/plugins/plugin.interfaces';
 import { constantTimeEqual } from '../../common/security/constantTimeEqual';
+import { resolvePositiveIntEnv } from '../../common/utils/env-int';
 
 export interface VerifyInput {
   rawBody: string;
@@ -21,8 +22,7 @@ export interface VerifyInput {
  * to the default, mirroring the other INGRESS_* option resolvers.
  */
 export function resolveIngressTimestampToleranceSec(env: NodeJS.ProcessEnv = process.env): number {
-  const parsed = Number(env.INGRESS_TIMESTAMP_TOLERANCE_SEC);
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : 300;
+  return resolvePositiveIntEnv(env.INGRESS_TIMESTAMP_TOLERANCE_SEC, 300);
 }
 
 function header(headers: Record<string, string>, name?: string): string | undefined {
@@ -66,8 +66,9 @@ function verifyStandardWebhooks(spec: IngressSignatureSpec, input: VerifyInput):
     return { ok: false, reason: 'missing webhook-id/webhook-timestamp/webhook-signature header' };
   }
 
-  const ts = Number.parseInt(tsRaw, 10);
-  if (!Number.isFinite(ts)) return { ok: false, reason: 'invalid webhook-timestamp' };
+  if (!/^\d+$/.test(tsRaw)) return { ok: false, reason: 'invalid webhook-timestamp' };
+  const ts = Number(tsRaw);
+  if (!Number.isSafeInteger(ts)) return { ok: false, reason: 'invalid webhook-timestamp' };
 
   const tolerance = spec.toleranceSec ?? resolveIngressTimestampToleranceSec();
   const skewSec = Math.abs(input.now / 1000 - ts);
@@ -78,7 +79,8 @@ function verifyStandardWebhooks(spec: IngressSignatureSpec, input: VerifyInput):
   const expected = createHmac('sha256', key).update(signed).digest('base64');
 
   // The signature header is a space-separated list of `version,signature` candidates; accept the first v1 match.
-  for (const candidate of sigHeader.split(' ')) {
+  // Supabase Auth puts a comma before the space, as an HTTP list does.
+  for (const candidate of sigHeader.split(/,? /)) {
     const comma = candidate.indexOf(',');
     if (comma < 0) continue;
     if (candidate.slice(0, comma) !== 'v1') continue;
@@ -123,8 +125,9 @@ export function verifyIngressSignature(
 
   if (spec.timestampHeader) {
     const tsRaw = header(input.headers, spec.timestampHeader);
-    const ts = Number.parseInt(tsRaw ?? '', 10);
-    if (!Number.isFinite(ts)) return { ok: false, reason: 'missing/invalid timestamp' };
+    if (!tsRaw || !/^\d+$/.test(tsRaw)) return { ok: false, reason: 'missing/invalid timestamp' };
+    const ts = Number(tsRaw);
+    if (!Number.isSafeInteger(ts)) return { ok: false, reason: 'missing/invalid timestamp' };
     // Freshness is ALWAYS enforced once a timestamp header is declared: a declared header with no
     // toleranceSec falls back to the host default (previously such a route rejected every delivery —
     // an undeclarable trap). Declaring the header without signing it (`{timestamp}` absent from the

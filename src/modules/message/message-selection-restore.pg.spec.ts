@@ -10,6 +10,7 @@ import { Webhook } from '../webhook/entities/webhook.entity';
 import { Message, MessageDirection } from './entities/message.entity';
 import { MessageService, GetMessagesOptions } from './message.service';
 import { MessageBatch } from './entities/message-batch.entity';
+import { MessageBatchResult } from './entities/message-batch-result.entity';
 import { Template } from '../template/entities/template.entity';
 import { BaileysStoredMessage } from '../../engine/adapters/baileys-stored-message.entity';
 import { LidMapping } from '../../engine/identity/lid-mapping.entity';
@@ -23,6 +24,7 @@ import { IntegrationDeliveryFailure } from '../integration/entities/integration-
 import { StatusUpdate } from '../status-store/entities/status-update.entity';
 import { SendIdempotencyKey } from './entities/send-idempotency-key.entity';
 import { AutomationRule } from '../automation/entities/automation-rule.entity';
+import { PacingChatSpelling } from './entities/pacing-chat-spelling.entity';
 import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
 import { ChatScopeService } from '../auth/chat-scope.service';
 import { postgresUtcExtra } from '../../database/postgres-utc';
@@ -80,6 +82,7 @@ const deferred = () => {
         Webhook,
         Message,
         MessageBatch,
+        MessageBatchResult,
         Template,
         BaileysStoredMessage,
         LidMapping,
@@ -92,6 +95,7 @@ const deferred = () => {
         IntegrationDeliveryFailure,
         StatusUpdate,
         AutomationRule,
+        PacingChatSpelling,
         SendIdempotencyKey,
       ],
       synchronize: true,
@@ -225,7 +229,7 @@ const deferred = () => {
     const reading = service.getMessages(SID, selection);
     await entered.promise;
     try {
-      expect(await infra.importData(archive as never)).toMatchObject({ imported: true, warnings: [] });
+      expect(await infra.importData(archive)).toMatchObject({ imported: true, warnings: [] });
       // Data restore does not replace the separate main DB's key or its A-only allowlist.
       const currentKey = await main.getRepository(ApiKey).findOneByOrFail({ id: key.id });
       expect(currentKey.allowedChats).toEqual([A]);

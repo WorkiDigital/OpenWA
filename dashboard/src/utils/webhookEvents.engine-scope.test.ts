@@ -14,7 +14,7 @@ const descriptionsOf = (file: string): Record<string, string> =>
 
 // The phrase the note of message.receipt opens with, in whatever parentheses and script the catalogue writes it.
 const engineNote = (receipt: string): string | undefined =>
-  /[(（]([^;；,，؛)）]*Baileys[^;；,，؛)）]*)/.exec(receipt)?.[1].trim();
+  /[(（]([^;；,，،؛)）]*Baileys[^;；,，،؛)）]*)/.exec(receipt)?.[1].trim();
 
 const SILENT = ['event.response', 'call.accepted', 'call.rejected', 'call.missed'];
 
@@ -42,7 +42,7 @@ test('an event both engines fire does not carry the engine note', () => {
   for (const file of readdirSync(dir).filter(f => f.endsWith('.json'))) {
     const descriptions = descriptionsOf(file);
     const note = engineNote(descriptions['message.receipt']) as string;
-    for (const name of ['call.received', 'poll.vote', 'message.received', 'group.join_request']) {
+    for (const name of ['call.received', 'poll.vote', 'chat.update', 'message.received', 'group.join_request']) {
       assert.equal(descriptions[name].includes(note), false, `${file}:${name} claims to be Baileys only`);
     }
   }

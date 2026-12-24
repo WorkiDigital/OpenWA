@@ -53,21 +53,33 @@ export function extractWwebjsEvents(constantsJs) {
 export function extractBaileysSocketMethods(dtsByFile) {
   const names = new Set();
   for (const dts of dtsByFile) {
-    // Layer files type the socket as object literals whose members sit at 4-space indent:
-    //   `groupMetadata: (jid: string) => Promise<GroupMetadata>;`  (also `<T>(...)` generics)
-    for (const m of dts.matchAll(/^ {4}(\w+): (?:async )?[(<]/gm)) names.add(m[1]);
+    // Layer files export a `make*Socket` factory returning an object literal whose members sit at
+    // 4-space indent (`groupMetadata: (jid: string) => Promise<GroupMetadata>;`, also `<T>(...)`).
+    // Scoping to those factory blocks excludes helper types such as `PendingNewsletterAck.finish`.
+    // index.d.ts declares the outer `makeWASocket`, the one callers use, without `export`.
+    for (const factory of dts.matchAll(/^(?:export )?declare const make\w*Socket:/gm)) {
+      const end = dts.indexOf('\n};', factory.index);
+      const block = dts.slice(factory.index, end === -1 ? undefined : end);
+      for (const m of block.matchAll(/^ {4}(\w+): (?:async )?[(<]/gm)) names.add(m[1]);
+    }
   }
   return [...names].sort();
 }
 
-/** Event names of the BaileysEventMap in lib/Types/Events.d.ts. */
+/** Event names of the BaileysEventMap in lib/Types/Events.d.ts, with those of the maps it extends (`Base & {`). */
 export function extractBaileysEvents(dts) {
-  const start = dts.indexOf('export type BaileysEventMap');
-  if (start === -1) throw new Error('Baileys Events.d.ts: BaileysEventMap not found');
-  const end = dts.indexOf('\n};', start);
-  const block = dts.slice(start, end === -1 ? undefined : end);
+  const blockOf = name => {
+    const start = dts.indexOf(`export type ${name} =`);
+    if (start === -1) throw new Error(`Baileys Events.d.ts: ${name} not found`);
+    const end = dts.indexOf('\n};', start);
+    return dts.slice(start, end === -1 ? undefined : end);
+  };
+  const own = blockOf('BaileysEventMap');
+  const bases = [...own.slice(0, own.indexOf('{')).matchAll(/(\w+) &/g)].map(m => blockOf(m[1]));
   const names = new Set();
-  for (const m of block.matchAll(/^ {4}'?([\w.-]+)'?:/gm)) names.add(m[1]);
+  for (const block of [own, ...bases]) {
+    for (const m of block.matchAll(/^ {4}'?([\w.-]+)'?:/gm)) names.add(m[1]);
+  }
   return [...names].sort();
 }
 

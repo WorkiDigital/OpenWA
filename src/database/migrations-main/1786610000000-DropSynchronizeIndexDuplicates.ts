@@ -1,4 +1,5 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
+import { dropIndexIfExists, qualifyPgTable } from '../pg-schema-ddl';
 
 /**
  * Drops the indexes synchronize created under TypeORM's generated names on a main.sqlite built
@@ -20,9 +21,14 @@ export class DropSynchronizeIndexDuplicates1786610000000 implements MigrationInt
   name = 'DropSynchronizeIndexDuplicates1786610000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
-    await queryRunner.query(`CREATE UNIQUE INDEX IF NOT EXISTS "IDX_api_keys_keyHash" ON "api_keys" ("keyHash")`);
+    const opts = (queryRunner.dataSource ?? queryRunner.connection).options as { type?: string; schema?: string };
+    const apiKeysTable = qualifyPgTable(opts, 'api_keys', true);
+    const auditLogsTable = qualifyPgTable(opts, 'audit_logs', true);
+    await queryRunner.query(`CREATE UNIQUE INDEX IF NOT EXISTS "IDX_api_keys_keyHash" ON ${apiKeysTable} ("keyHash")`);
     for (const column of ['action', 'apiKeyId', 'sessionId', 'createdAt']) {
-      await queryRunner.query(`CREATE INDEX IF NOT EXISTS "IDX_audit_logs_${column}" ON "audit_logs" ("${column}")`);
+      await queryRunner.query(
+        `CREATE INDEX IF NOT EXISTS "IDX_audit_logs_${column}" ON ${auditLogsTable} ("${column}")`,
+      );
     }
     for (const index of [
       'IDX_df3b25181df0b4b59bd93f16e1', // api_keys (keyHash), unique
@@ -31,7 +37,7 @@ export class DropSynchronizeIndexDuplicates1786610000000 implements MigrationInt
       'IDX_dd2b6e43c767b6b5b2bb227ace', // audit_logs (sessionId)
       'IDX_c69efb19bf127c97e6740ad530', // audit_logs (createdAt)
     ]) {
-      await queryRunner.query(`DROP INDEX IF EXISTS "${index}"`);
+      await dropIndexIfExists(queryRunner, index);
     }
   }
 

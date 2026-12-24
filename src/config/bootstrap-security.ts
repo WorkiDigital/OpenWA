@@ -150,6 +150,7 @@ const FORBIDDEN_PROD_SECRETS = new Set([
   'root',
   'test',
   'demo',
+  'change-me-to-a-long-random-string',
 ]);
 
 /**
@@ -191,10 +192,16 @@ export interface SecretCheckEnv {
   nodeEnv?: string;
   databaseType?: string;
   databasePassword?: string;
-  /** POSTGRES_BUILTIN — when 'true', OpenWA runs the bundled Postgres on the internal-only network. */
+  /** POSTGRES_BUILTIN: when 'true', OpenWA runs the bundled Postgres on the internal-only network. */
   postgresBuiltIn?: string;
-  /** DATABASE_HOST — used to confirm a built-in exemption really points at the internal `postgres`. */
+  /** DATABASE_HOST: used to confirm a built-in exemption really points at the internal `postgres`. */
   databaseHost?: string;
+  /** MAIN_DATABASE_TYPE: when 'postgres', the main DB connects to PostgreSQL too. */
+  mainDatabaseType?: string;
+  /** MAIN_DATABASE_HOST: optional override host for the main PostgreSQL connection. */
+  mainDatabaseHost?: string;
+  /** MAIN_DATABASE_PASSWORD: optional override password for the main PostgreSQL connection. */
+  mainDatabasePassword?: string;
   storageType?: string;
   s3AccessKey?: string;
   s3SecretKey?: string;
@@ -209,6 +216,10 @@ export interface SecretCheckEnv {
   redisPassword?: string;
   /** METRICS_TOKEN: optional (unset disables the scrape endpoint), so only a known placeholder is rejected. */
   metricsToken?: string;
+  /** SESSION_PROXY_SECRET: optional shared HMAC secret for inter-node forwarding, so only a known placeholder is rejected. */
+  sessionProxySecret?: string;
+  /** API_KEY_PEPPER: optional HMAC pepper for API-key hashing, so only a known placeholder is rejected. */
+  apiKeyPepper?: string;
 }
 
 /**
@@ -237,7 +248,7 @@ export function assertNoDefaultSecretsInProduction(env: SecretCheckEnv): void {
   const nodeEnv = env.nodeEnv?.trim();
   if (nodeEnv === 'development' || nodeEnv === 'test' || !nodeEnv) return;
 
-  const isWeak = (value?: string): boolean => !value || FORBIDDEN_PROD_SECRETS.has(value.trim().toLowerCase());
+  const isWeak = (value?: string): boolean => !value?.trim() || FORBIDDEN_PROD_SECRETS.has(value.trim().toLowerCase());
   const problems: string[] = [];
 
   // Built-in datastores run on the internal-only Docker network (the managed container specs in
@@ -250,6 +261,18 @@ export function assertNoDefaultSecretsInProduction(env: SecretCheckEnv): void {
   const dbExempt = env.postgresBuiltIn === 'true' && (!dbHost || namesBundledContainer('postgres', dbHost));
   if (env.databaseType === 'postgres' && !dbExempt && isWeak(env.databasePassword)) {
     problems.push('DATABASE_PASSWORD');
+  }
+  if (env.mainDatabaseType === 'postgres') {
+    const mainHost = env.mainDatabaseHost?.trim() || dbHost;
+    const mainExempt = env.postgresBuiltIn === 'true' && (!mainHost || namesBundledContainer('postgres', mainHost));
+    const hasExplicitMainPw = Boolean(env.mainDatabasePassword?.trim());
+    const effectiveMainPw = hasExplicitMainPw ? env.mainDatabasePassword : env.databasePassword;
+    if (!mainExempt && isWeak(effectiveMainPw)) {
+      const keyName = hasExplicitMainPw ? 'MAIN_DATABASE_PASSWORD' : 'DATABASE_PASSWORD';
+      if (!problems.includes(keyName)) {
+        problems.push(keyName);
+      }
+    }
   }
   const s3Exempt = env.minioBuiltIn === 'true' && namesBundledContainer('minio', env.s3Endpoint);
   if (env.storageType === 's3' && !s3Exempt) {
@@ -281,6 +304,17 @@ export function assertNoDefaultSecretsInProduction(env: SecretCheckEnv): void {
   if (metricsToken && (metricsToken === METRICS_TOKEN_PLACEHOLDER || FORBIDDEN_PROD_SECRETS.has(metricsToken))) {
     problems.push('METRICS_TOKEN');
   }
+  const sessionProxySecret = env.sessionProxySecret?.trim().toLowerCase();
+  if (
+    sessionProxySecret &&
+    (sessionProxySecret === METRICS_TOKEN_PLACEHOLDER || FORBIDDEN_PROD_SECRETS.has(sessionProxySecret))
+  ) {
+    problems.push('SESSION_PROXY_SECRET');
+  }
+  const apiKeyPepper = env.apiKeyPepper?.trim().toLowerCase();
+  if (apiKeyPepper && (apiKeyPepper === METRICS_TOKEN_PLACEHOLDER || FORBIDDEN_PROD_SECRETS.has(apiKeyPepper))) {
+    problems.push('API_KEY_PEPPER');
+  }
   // ALLOW_DEV_API_KEY=true seeds the publicly-documented `dev-admin-key` as an ADMIN credential
   // (when no API_MASTER_KEY is set) — never allow that opt-in to be carried into production.
   if (env.allowDevApiKey === 'true') {
@@ -290,7 +324,12 @@ export function assertNoDefaultSecretsInProduction(env: SecretCheckEnv): void {
   if (problems.length > 0) {
     throw new Error(
       `Refusing to start in production: insecure or default value for ${problems.join(', ')}. ` +
-        'Set strong, unique secrets (see .env.example).',
+        'Set strong, unique secrets (see .env.example).' +
+        // Every stored key hash is keyed with the pepper, so the way out of this refusal has a cost to know first.
+        (problems.includes('API_KEY_PEPPER')
+          ? ' Changing or removing API_KEY_PEPPER invalidates every stored API key, the admin key included: ' +
+            'create the keys again after the change.'
+          : ''),
     );
   }
 }

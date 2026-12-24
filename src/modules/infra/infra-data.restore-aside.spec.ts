@@ -7,6 +7,7 @@ import { DataSource, type QueryRunner } from 'typeorm';
 import { BetterSqlite3QueryRunner } from 'typeorm/driver/better-sqlite3/BetterSqlite3QueryRunner';
 import { InfraDataService, type InfraExportDataResult } from './infra-data.service';
 import { readExport } from '../../../test/helpers/read-export';
+import { mainThreadStatements } from '../../../test/helpers/main-thread-statements';
 import { createSqlitePrepareDatabase, type SqliteJournalMode } from '../../database/sqlite-pragmas';
 import * as sqliteCheckpoint from '../../database/sqlite-checkpoint';
 import { LoggerService } from '../../common/services/logger.service';
@@ -15,6 +16,7 @@ import { Session, SessionStatus } from '../session/entities/session.entity';
 import { Webhook } from '../webhook/entities/webhook.entity';
 import { Message, MessageDirection, MessageStatus } from '../message/entities/message.entity';
 import { MessageBatch } from '../message/entities/message-batch.entity';
+import { MessageBatchResult } from '../message/entities/message-batch-result.entity';
 import { Template } from '../template/entities/template.entity';
 import { BaileysStoredMessage } from '../../engine/adapters/baileys-stored-message.entity';
 import { LidMapping } from '../../engine/identity/lid-mapping.entity';
@@ -28,12 +30,14 @@ import { IntegrationDeliveryFailure } from '../integration/entities/integration-
 import { StatusUpdate } from '../status-store/entities/status-update.entity';
 import { SendIdempotencyKey } from '../message/entities/send-idempotency-key.entity';
 import { AutomationRule } from '../automation/entities/automation-rule.entity';
+import { PacingChatSpelling } from '../message/entities/pacing-chat-spelling.entity';
 
 const ENTITIES = [
   Session,
   Webhook,
   Message,
   MessageBatch,
+  MessageBatchResult,
   Template,
   BaileysStoredMessage,
   LidMapping,
@@ -46,6 +50,7 @@ const ENTITIES = [
   IntegrationDeliveryFailure,
   StatusUpdate,
   AutomationRule,
+  PacingChatSpelling,
   SendIdempotencyKey,
 ];
 
@@ -110,7 +115,9 @@ describe.each<SqliteJournalMode>(['WAL', 'DELETE'])('a SQLite file restore (%s j
       entities: ENTITIES,
       synchronize: true,
     }).initialize();
-  const service = (overrides: { ownership?: object; lidMappingStore?: object } = {}): InfraDataService =>
+  const service = (
+    overrides: { ownership?: object; lidMappingStore?: object; moduleRef?: object } = {},
+  ): InfraDataService =>
     new InfraDataService(
       config as never,
       ds,
@@ -118,6 +125,8 @@ describe.each<SqliteJournalMode>(['WAL', 'DELETE'])('a SQLite file restore (%s j
       sessionsService as never,
       overrides.lidMappingStore as never,
       overrides.ownership as never,
+      undefined,
+      overrides.moduleRef as never,
     );
   const names = async (): Promise<string[]> =>
     (await ds.getRepository(Session).find()).map(session => session.name).sort();
@@ -263,6 +272,22 @@ describe.each<SqliteJournalMode>(['WAL', 'DELETE'])('a SQLite file restore (%s j
   });
 
   if (journal === 'WAL') {
+    // A message that keeps its media inline stores it ahead of most of its columns, and a statement that removes the row
+    // reads all of it on the event loop: a reader thread reads the rows of each statement first.
+    it('has a reader thread read the rows it clears ahead of the statements that clear them', async () => {
+      await ds.getRepository(Message).update({ id: 'old' }, { metadata: { media: { data: 'QUFB'.repeat(200_000) } } });
+
+      const { result, timeline } = await mainThreadStatements(ds, () => service().importData({ tables: archive }), {
+        allConnections: true,
+      });
+
+      expect(result).toMatchObject({ imported: true });
+      const events = timeline.filter(event => /\bmessages\b/.test(event.sql));
+      const removal = events.findIndex(event => !event.op && /^DELETE FROM messages\b/.test(event.sql));
+      expect(removal).toBeGreaterThan(0);
+      expect(events[removal - 1]).toMatchObject({ op: 'drain' });
+    });
+
     it('leaves its WAL to a checkpoint off the main thread, done before the callers it held go on', async () => {
       // Bodies large enough that the restore's WAL passes SQLite's automatic checkpoint threshold of 1000 pages.
       const tables = { ...archive, messages: archive.messages?.map(row => ({ ...row, body: 'x'.repeat(8_000) })) };
@@ -420,10 +445,11 @@ describe.each<SqliteJournalMode>(['WAL', 'DELETE'])('a SQLite file restore (%s j
     await expectReleased();
   });
 
-  it('reloads what it caches before a caller held meanwhile reads', async () => {
+  it('reloads what it caches across macrotask turns before a caller held meanwhile reads', async () => {
     const order: string[] = [];
     const lidMappingStore = {
       reload: async () => {
+        await new Promise(resolve => setImmediate(resolve));
         await ds.query('SELECT 1');
         order.push('reload');
       },
@@ -436,6 +462,63 @@ describe.each<SqliteJournalMode>(['WAL', 'DELETE'])('a SQLite file restore (%s j
     await expectReleased();
 
     expect(order).toEqual(['reload', 'held read']);
+  });
+
+  it('releases the shared connection hold even when post-commit reload throws', async () => {
+    const lidMappingStore = {
+      reload: async () => {
+        await new Promise(resolve => setImmediate(resolve));
+        throw new Error('reload boom');
+      },
+    };
+    let heldDone = false;
+    atRestoreStatement(ds, /^INSERT INTO "?messages/i, () => {
+      void ds.query('SELECT 2').then(() => (heldDone = true));
+    });
+
+    await expect(service({ lidMappingStore }).importData({ tables: archive })).rejects.toThrow('reload boom');
+    await expectReleased();
+    await new Promise(resolve => setImmediate(resolve));
+    expect(heldDone).toBe(true);
+  });
+
+  it('releases the shared connection hold before resyncAfterImport runs so sanitization waits never deadlock', async () => {
+    const order: string[] = [];
+    const lidMappingStore = {
+      reload: async () => {
+        await new Promise(resolve => setImmediate(resolve));
+        order.push('reload');
+      },
+    };
+    let sanitizedReleased = false;
+    const holdSanitization = jest.fn(() =>
+      Promise.resolve(() => {
+        sanitizedReleased = true;
+      }),
+    );
+    const resyncAfterImport = jest.fn(async () => {
+      expect(sanitizedReleased).toBe(true);
+      // If hold were still active here, querying ds directly outside asOwner would hang forever.
+      await ds.query('SELECT 1');
+      order.push('resync');
+      return [];
+    });
+    const moduleRef = {
+      get: (token: { name?: string }) => {
+        if (token?.name === 'ScopeBindingService') {
+          return { holdChanges: () => Promise.resolve(() => undefined), resyncAfterImport };
+        }
+        if (token?.name === 'PluginInstanceService') {
+          return { holdSanitization };
+        }
+        return undefined;
+      },
+    };
+
+    const result = await service({ lidMappingStore, moduleRef }).importData({ tables: archive });
+    expect(result.imported).toBe(true);
+    expect(order).toEqual(['reload', 'resync']);
+    await expectReleased();
   });
 
   it.each([
@@ -525,6 +608,42 @@ describe.each<SqliteJournalMode>(['WAL', 'DELETE'])('a SQLite file restore (%s j
     jest.mocked(Date.now).mockRestore();
     expect(await names()).toEqual(['before']);
     expect(await ds.getRepository(Message).count()).toBe(1);
+    await expectReleased();
+  });
+
+  it('releases stopped orphans inside the hold BEFORE releasing queued callers when a restore rolls back', async () => {
+    const order: string[] = [];
+    const customSessions = {
+      ...sessionsService,
+      getActiveSessionIds: () => ['s-before'],
+      stopOrphanEngines: jest.fn().mockResolvedValue({ stopped: ['s-before'], notRunning: [], failed: [] }),
+      releaseStoppedOrphans: jest.fn().mockImplementation(async () => {
+        await ds.query('SELECT 1');
+        order.push('release-orphans');
+      }),
+    };
+    const svc = new InfraDataService(config as never, ds, undefined, customSessions as never);
+    // Corrupt last message row to force rollback after the hold is acquired and work has started.
+    const badTables = {
+      ...archive,
+      messages: [...(archive.messages ?? []), { id: 'bad', sessionId: 's1' } as never],
+    };
+    let heldCaller!: Promise<unknown>;
+    atRestoreStatement(ds, /^INSERT INTO "?messages/i, () => {
+      heldCaller = ds
+        .getRepository(Session)
+        .count()
+        .then(() => {
+          order.push('held-caller');
+        });
+    });
+
+    const result = await svc.importData({ tables: badTables, stopOrphans: true });
+    await heldCaller;
+
+    expect(result.imported).toBe(false);
+    expect(customSessions.releaseStoppedOrphans).toHaveBeenCalledWith(['s-before']);
+    expect(order).toEqual(['release-orphans', 'held-caller']);
     await expectReleased();
   });
 });

@@ -36,6 +36,7 @@ const WATCHED = [
 // past the end of a WebAssembly memory. Once the WRITE_MARKER file exists it writes a log line every 50 ms,
 // the way the gateway's logger does.
 const PRELOAD = `
+if (require('node:worker_threads').isMainThread) {
 const http = require('http');
 const fs = require('fs');
 const timer = setInterval(() => {
@@ -69,6 +70,7 @@ if (process.env.WRITE_MARKER) {
     if (fs.existsSync(process.env.WRITE_MARKER)) console.log('a log line for an output that is gone');
   }, 50);
   writer.unref();
+}
 }
 `;
 
@@ -199,7 +201,7 @@ describePosix('process signals on the running gateway', () => {
   });
 
   /** Boots src/main.ts and resolves once the process has answered /api/health/live. */
-  async function boot(extraEnv: Record<string, string> = {}): Promise<Gateway> {
+  async function boot(extraEnv: Record<string, string> = {}, retries = 2): Promise<Gateway> {
     const dir = mkdtempSync(join(root, 'run-'));
     const cwd = join(dir, 'app');
     mkdirSync(cwd);
@@ -243,6 +245,8 @@ describePosix('process signals on the running gateway', () => {
       await sleep(100);
     }
     if (!existsSync(listenersFile)) {
+      // freePort() lets go of the port it found, and another process can bind it before the gateway does.
+      if (retries > 0 && written.includes('listen EADDRINUSE')) return boot(extraEnv, retries - 1);
       throw new Error(
         `the gateway did not come up: ${JSON.stringify(await within(exited, 0, 'running'))}\n${written.slice(-800)}`,
       );

@@ -1,3 +1,5 @@
+import { resolvePositiveIntEnv } from '../common/utils/env-int';
+
 /**
  * HTTP server timeout configuration + a pure applicator.
  *
@@ -19,7 +21,7 @@ export interface HttpTimeoutConfig {
  * in-flight body budget, which paces declared bodies against the same timeout.
  */
 export function resolveRequestTimeoutMs(raw: string | undefined): number {
-  return parseInt(raw || '300000', 10);
+  return resolvePositiveIntEnv(raw, 300000);
 }
 
 /** The values actually written, after any normalization. */
@@ -41,10 +43,14 @@ export function applyHttpTimeouts(server: HttpTimeoutSink, cfg: HttpTimeoutConfi
   const requestTimeoutMs = Math.floor(cfg.requestTimeoutMs);
   const keepAliveTimeoutMs = Math.floor(cfg.keepAliveTimeoutMs);
   const requestedHeadersMs = Math.floor(cfg.headersTimeoutMs);
+  const MAX_TIMER_MS = 2 ** 31 - 1;
   // Node requires headersTimeout > keepAliveTimeout (it logs a warning and self-corrects otherwise,
-  // which is invisible to the operator). Bump by a second rather than failing boot — the point is to
-  // make the applied values correct and observable.
-  const headersTimeoutMs = requestedHeadersMs > keepAliveTimeoutMs ? requestedHeadersMs : keepAliveTimeoutMs + 1000;
+  // which is invisible to the operator). Bump by a second rather than failing boot, capped at
+  // MAX_TIMER_MS so the resulting server timeout never overflows a signed 32-bit timer integer.
+  const headersTimeoutMs = Math.min(
+    MAX_TIMER_MS,
+    requestedHeadersMs > keepAliveTimeoutMs ? requestedHeadersMs : keepAliveTimeoutMs + 1000,
+  );
 
   server.requestTimeout = requestTimeoutMs;
   server.headersTimeout = headersTimeoutMs;

@@ -49,6 +49,7 @@ function fixture() {
       return engine;
     }),
     purgeSessionData: jest.fn().mockResolvedValue(undefined),
+    hasAuthCredentials: jest.fn().mockReturnValue(true),
   };
   const state = { attachTo: <T>(value: T): T => value, clear: jest.fn(), set: jest.fn(), get: jest.fn() };
   const registry = new EngineRegistry();
@@ -58,7 +59,7 @@ function fixture() {
     factory as never,
     registry,
     { clear: jest.fn() } as never,
-    {} as never,
+    { drainInboundCommits: jest.fn().mockResolvedValue(true) } as never,
     state as never,
     { ...state, clearIfDisprovedByReady: jest.fn() } as never,
     { clear: jest.fn(), getOwnIntent: jest.fn() } as never,

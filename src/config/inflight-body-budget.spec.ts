@@ -111,7 +111,7 @@ describe('resolveInflightBodyBudgetBytes', () => {
   });
 
   it('ignores an invalid explicit value (env.validation rejects it at boot anyway)', () => {
-    for (const bad of ['0', '-10', 'abc', '10.5']) {
+    for (const bad of ['0', '-10', 'abc', '10.5', '1e6', '0x100', '50mb', '9007199254740992']) {
       expect(resolveInflightBodyBudgetBytes(bad, undefined)).toBe(100 * MB);
     }
   });
@@ -190,6 +190,31 @@ describe('createInflightBodyBudget middleware', () => {
     expect(state.code).toBe(413);
     expect(headers['retry-after']).toBeUndefined();
   });
+
+  it('rejects an uncompressed body with Content-Length > Number.MAX_SAFE_INTEGER with 413 and Connection: close', () => {
+    const budget = createInflightBodyBudget(1000, { perClientShare: 1 });
+    const req = makeReq({ 'content-length': String(Number.MAX_SAFE_INTEGER + 2) });
+    const { state, headers, next } = run(budget, req);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(state.code).toBe(413);
+    expect(headers['connection']).toBe('close');
+    expect(budget.currentBytes()).toBe(0);
+  });
+
+  it.each(['', '   ', 'abc', '-1', '12.5', '0x10', '1e2', '+5'])(
+    'rejects an uncompressed body with non-canonical Content-Length=%j and no Transfer-Encoding with 413',
+    raw => {
+      const budget = createInflightBodyBudget(1000, { perClientShare: 1 });
+      const req = makeReq({ 'content-length': raw });
+      const { state, headers, next } = run(budget, req);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(state.code).toBe(413);
+      expect(headers['connection']).toBe('close');
+      expect(budget.currentBytes()).toBe(0);
+    },
+  );
 
   it('sends the configured Retry-After value', () => {
     const budget = createInflightBodyBudget(100, { retryAfterSeconds: 5, perClientShare: 1 });
@@ -1200,6 +1225,23 @@ describe('compressed request bodies', () => {
     expect((JSON.parse(reply.body) as { error?: string }).error).toBe('Unsupported Media Type');
   });
 
+  it('refuses an uncompressed body whose Content-Length exceeds Number.MAX_SAFE_INTEGER over HTTP with 413', async () => {
+    await listen();
+    const plain = Buffer.from(JSON.stringify({ data: 'small' }));
+
+    const reply = await send(
+      {
+        'Content-Type': 'application/json',
+        'Content-Length': String(Number.MAX_SAFE_INTEGER + 2),
+      },
+      plain,
+    );
+
+    expect(reply.status).toBe(413);
+    expect((JSON.parse(reply.body) as { error?: string }).error).toBe('Payload Too Large');
+    expect(budget.currentBytes()).toBe(0);
+  });
+
   it('refuses an encoding LIST, matching what the parser would do with it', async () => {
     await listen();
     const plain = Buffer.from(JSON.stringify({ data: 'small' }));
@@ -1271,8 +1313,20 @@ describe('chunked body incremental accounting and keep-alive over real HTTP', ()
 
   const startApp = async (
     budget: InflightBodyBudget,
-  ): Promise<{ port: number; received: Array<{ path: string; bytes: number }> }> => {
+  ): Promise<{
+    port: number;
+    received: Array<{ path: string; bytes: number }>;
+    waitForMiddlewareCalls: (count: number) => Promise<void>;
+  }> => {
     const received: Array<{ path: string; bytes: number }> = [];
+    let middlewareCalls = 0;
+    const callWaiters: Array<{ target: number; resolve: () => void }> = [];
+    const waitForMiddlewareCalls = (target: number): Promise<void> =>
+      middlewareCalls >= target
+        ? Promise.resolve()
+        : new Promise<void>(resolve => {
+            callWaiters.push({ target, resolve });
+          });
     const app = express();
     app.use((req, _res, next) => {
       // Never attach a 'data' listener to IncomingMessage itself.
@@ -1290,6 +1344,13 @@ describe('chunked body incremental accounting and keep-alive over real HTTP', ()
         next();
       });
       sawBudget = true;
+      middlewareCalls += 1;
+      for (let i = callWaiters.length - 1; i >= 0; i--) {
+        if (middlewareCalls >= callWaiters[i].target) {
+          callWaiters[i].resolve();
+          callWaiters.splice(i, 1);
+        }
+      }
     });
     app.use(json({ limit: '25mb' }));
     app.use(urlencoded({ extended: true, limit: '25mb' }));
@@ -1320,106 +1381,163 @@ describe('chunked body incremental accounting and keep-alive over real HTTP', ()
     const srv = createServer(app);
     servers.push(srv);
     await new Promise<void>(resolve => srv.listen(0, '127.0.0.1', resolve));
-    return { port: (srv.address() as AddressInfo).port, received };
+    return { port: (srv.address() as AddressInfo).port, received, waitForMiddlewareCalls };
   };
 
   async function runChunkedBurstExpectingMidStreamDrops(
     port: number,
+    waitForMiddlewareCalls: (count: number) => Promise<void>,
     options: {
       payloadChar: string;
       minExpectedDrops: number;
       headersForClient?: (idx: number) => Record<string, string>;
     },
-  ): Promise<{ results: Array<{ status: number }>; elapsedMs: number }> {
+  ): Promise<{ results: Array<{ status: number }>; stallPollScheduled: number; stallPollExecutions: number }> {
     const payload = JSON.stringify({ data: options.payloadChar.repeat(Math.floor(1.9 * MB) - 11) });
     const firstStageLen = Math.floor(1.85 * MB);
     const chunkSize = 256 * 1024;
-    const t0 = Date.now();
+    const realSetInterval = global.setInterval;
+    let stallPollScheduled = 0;
+    let stallPollExecutions = 0;
+    const intervalSpy = jest.spyOn(global, 'setInterval').mockImplementation(((
+      fn: (...args: unknown[]) => void,
+      delay?: number,
+      ...args: unknown[]
+    ) => {
+      if (typeof delay === 'number' && delay >= 5000) {
+        stallPollScheduled += 1;
+        // Park the 5 s stall poll at MAX_TIMER_MS so it can never fire during the burst;
+        // every mid-stream drop must come from socket 'data' reconciliation alone.
+        return realSetInterval(() => {
+          stallPollExecutions += 1;
+          fn(...args);
+        }, 2_147_483_647);
+      }
+      return realSetInterval(fn, delay, ...args);
+    }) as typeof setInterval);
 
-    const clients = Array.from({ length: 6 }, (_, idx) => {
-      let settled = false;
-      let dropped = false;
-      let finish!: (result: { status: number }) => void;
-      const done = new Promise<{ status: number }>(res => (finish = res));
-      const req = httpRequest(
-        {
-          host: '127.0.0.1',
-          port,
-          path: '/json',
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Transfer-Encoding': 'chunked',
-            ...(options.headersForClient ? options.headersForClient(idx) : {}),
-          },
-        },
-        res => {
-          if (res.statusCode !== 200) dropped = true;
-          res.resume();
-          res.on('end', () => {
-            if (settled) return;
-            settled = true;
-            finish({ status: res.statusCode ?? 0 });
-          });
-        },
-      );
-      req.on('error', () => {
-        dropped = true;
-        if (settled) return;
-        settled = true;
-        finish({ status: 0 });
+    try {
+      let droppedCount = 0;
+      let notifyDropsReached!: () => void;
+      const dropsReached = new Promise<void>(resolve => {
+        notifyDropsReached = resolve;
       });
-      return { req, done, isDropped: () => dropped };
-    });
+      const markDropped = (alreadyDropped: boolean): boolean => {
+        if (alreadyDropped) return true;
+        droppedCount += 1;
+        if (droppedCount >= options.minExpectedDrops) notifyDropsReached();
+        return true;
+      };
 
-    // Stream first 1.85 MiB concurrently on all 6 before any sends its terminating chunk.
-    await Promise.all(
-      clients.map(
-        ({ req }) =>
-          new Promise<void>(resolve => {
-            let offset = 0;
-            const writeNext = (): void => {
-              if (req.destroyed || offset >= firstStageLen) {
+      const clients = Array.from({ length: 6 }, (_, idx) => {
+        let settled = false;
+        let dropped = false;
+        let gotOkResponse = false;
+        let finish!: (result: { status: number }) => void;
+        const done = new Promise<{ status: number }>(res => (finish = res));
+        const req = httpRequest(
+          {
+            host: '127.0.0.1',
+            port,
+            path: '/json',
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Transfer-Encoding': 'chunked',
+              ...(options.headersForClient ? options.headersForClient(idx) : {}),
+            },
+          },
+          res => {
+            if (res.statusCode === 200) gotOkResponse = true;
+            else dropped = markDropped(dropped);
+            res.resume();
+            res.on('end', () => {
+              if (settled) return;
+              settled = true;
+              finish({ status: res.statusCode ?? 0 });
+            });
+          },
+        );
+        const onDrop = (): void => {
+          if (gotOkResponse) return;
+          dropped = markDropped(dropped);
+          if (settled) return;
+          settled = true;
+          finish({ status: 0 });
+        };
+        req.on('error', onDrop);
+        req.on('close', onDrop);
+        // Send headers first so startBytes on the server reflects headers only before body chunks flow.
+        req.flushHeaders();
+        return { req, done };
+      });
+
+      // Wait until all 6 requests have entered the budget middleware before streaming body chunks.
+      await waitForMiddlewareCalls(6);
+
+      // Stream first 1.85 MiB concurrently on all admitted clients before any sends its terminating chunk.
+      await Promise.all(
+        clients.map(
+          ({ req, done }) =>
+            new Promise<void>(resolve => {
+              let finished = false;
+              const stop = (): void => {
+                if (finished) return;
+                finished = true;
                 resolve();
-                return;
-              }
-              const nextOffset = Math.min(firstStageLen, offset + chunkSize);
-              req.write(payload.slice(offset, nextOffset), () => {
-                offset = nextOffset;
-                setTimeout(writeNext, 2);
-              });
-            };
-            writeNext();
-          }),
-      ),
-    );
+              };
+              void done.then(stop);
+              let offset = 0;
+              const writeNext = (): void => {
+                if (finished || req.destroyed || req.writableEnded || offset >= firstStageLen) {
+                  stop();
+                  return;
+                }
+                const nextOffset = Math.min(firstStageLen, offset + chunkSize);
+                req.write(payload.slice(offset, nextOffset), err => {
+                  if (err) {
+                    stop();
+                    return;
+                  }
+                  offset = nextOffset;
+                  setImmediate(writeNext);
+                });
+              };
+              writeNext();
+            }),
+        ),
+      );
 
-    // Wait for kernel-buffered writes to reach the server socket loop and drop excess streams
-    // before sending req.end() on surviving sockets, keeping the total wait below STALL_POLL_MS.
-    const dropDeadline = Date.now() + 3000;
-    while (clients.filter(c => c.isDropped()).length < options.minExpectedDrops && Date.now() < dropDeadline) {
-      await new Promise(resolve => setTimeout(resolve, 5));
+      // Event-driven wait for the expected mid-stream drops without a fixed wall-clock sleep.
+      await dropsReached;
+
+      // Send final 0.05 MiB chunk on any surviving connections.
+      for (const { req } of clients) {
+        if (!req.destroyed) req.end(payload.slice(firstStageLen));
+      }
+
+      const results = await Promise.all(clients.map(c => c.done));
+      return { results, stallPollScheduled, stallPollExecutions };
+    } finally {
+      intervalSpy.mockRestore();
     }
-
-    // Send final 0.05 MiB chunk on any surviving connections.
-    for (const { req } of clients) {
-      if (!req.destroyed) req.end(payload.slice(firstStageLen));
-    }
-
-    const results = await Promise.all(clients.map(c => c.done));
-    return { results, elapsedMs: Date.now() - t0 };
   }
 
   it('drops excess concurrent 6 x 1.90 MiB chunked POSTs before the 5 s stall poll under a 10 MiB budget', async () => {
     const budget = createInflightBodyBudget(10 * MB, { perClientShare: 1 });
-    const { port } = await startApp(budget);
+    const { port, waitForMiddlewareCalls } = await startApp(budget);
 
-    const { results, elapsedMs } = await runChunkedBurstExpectingMidStreamDrops(port, {
-      payloadChar: 'a',
-      minExpectedDrops: 1,
-    });
+    const { results, stallPollScheduled, stallPollExecutions } = await runChunkedBurstExpectingMidStreamDrops(
+      port,
+      waitForMiddlewareCalls,
+      {
+        payloadChar: 'a',
+        minExpectedDrops: 1,
+      },
+    );
 
-    expect(elapsedMs).toBeLessThan(4000);
+    expect(stallPollScheduled).toBeGreaterThan(0);
+    expect(stallPollExecutions).toBe(0);
     const okCount = results.filter(r => r.status === 200).length;
     const droppedCount = results.filter(r => r.status !== 200).length;
     expect(okCount).toBeLessThan(6);
@@ -1433,15 +1551,20 @@ describe('chunked body incremental accounting and keep-alive over real HTTP', ()
       bodyLimitBytes: 2 * MB,
       trustedProxies: ['127.0.0.1'],
     });
-    const { port } = await startApp(budget);
+    const { port, waitForMiddlewareCalls } = await startApp(budget);
 
-    const { results, elapsedMs } = await runChunkedBurstExpectingMidStreamDrops(port, {
-      payloadChar: 'b',
-      minExpectedDrops: 4,
-      headersForClient: idx => ({ 'X-Forwarded-For': `198.51.100.${idx + 1}` }),
-    });
+    const { results, stallPollScheduled, stallPollExecutions } = await runChunkedBurstExpectingMidStreamDrops(
+      port,
+      waitForMiddlewareCalls,
+      {
+        payloadChar: 'b',
+        minExpectedDrops: 4,
+        headersForClient: idx => ({ 'X-Forwarded-For': `198.51.100.${idx + 1}` }),
+      },
+    );
 
-    expect(elapsedMs).toBeLessThan(4000);
+    expect(stallPollScheduled).toBeGreaterThan(0);
+    expect(stallPollExecutions).toBe(0);
     // 4 MiB pool holds at most two 1.90 MiB bodies simultaneously; 6 concurrent senders cannot all get 200.
     expect(results.filter(r => r.status === 200).length).toBeLessThanOrEqual(2);
     expect(budget.anonymousBytes()).toBe(0);

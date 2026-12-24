@@ -10,6 +10,9 @@ export enum BatchStatus {
   FAILED = 'failed',
 }
 
+/** The statuses of a finished batch: nothing runs for it any more. */
+export const TERMINAL_BATCH_STATUSES = [BatchStatus.COMPLETED, BatchStatus.CANCELLED, BatchStatus.FAILED];
+
 export enum BatchMessageStatus {
   PENDING = 'pending',
   SENT = 'sent',
@@ -17,14 +20,20 @@ export enum BatchMessageStatus {
   CANCELLED = 'cancelled',
 }
 
+export interface BatchMessageError {
+  code: string;
+  message: string;
+  /** With `SEND_PACING_LIMITED`: the rule that refused the send. */
+  reason?: string;
+  /** With `SEND_PACING_LIMITED`: seconds until the session accepts sends again, from the refusal on. */
+  retryAfterSeconds?: number;
+}
+
 export interface BatchMessageResult {
   chatId: string;
   status: BatchMessageStatus;
   messageId?: string;
-  error?: {
-    code: string;
-    message: string;
-  };
+  error?: BatchMessageError;
   sentAt?: Date;
 }
 
@@ -58,6 +67,8 @@ export class MessageBatch {
   @Column({ type: jsonColumnType() })
   messages!: Array<{
     chatId: string;
+    /** The chat id as the caller wrote it, when the send files it under another. */
+    writtenAs?: string;
     type: string;
     content: Record<string, unknown>;
     variables?: Record<string, string>;

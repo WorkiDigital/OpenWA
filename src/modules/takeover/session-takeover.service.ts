@@ -1,4 +1,11 @@
-import { ConflictException, Injectable, OnApplicationBootstrap, OnModuleDestroy, Optional } from '@nestjs/common';
+import {
+  BeforeApplicationShutdown,
+  ConflictException,
+  Injectable,
+  OnApplicationBootstrap,
+  OnModuleDestroy,
+  Optional,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createLogger } from '../../common/services/logger.service';
 import { resolveFeatureFlags } from '../../config/feature-flags';
@@ -6,7 +13,13 @@ import { Session, SessionStatus } from '../session/entities/session.entity';
 import { SessionOwnershipService } from '../session/session-ownership.service';
 import { ShutdownService } from '../../common/services/shutdown.service';
 import { SessionService } from '../session/session.service';
-import { ServerShuttingDownException, SessionStoppedException } from '../session/session-engine-controls';
+import {
+  ServerShuttingDownException,
+  SessionCredentialsMissingException,
+  SessionCredentialsSupersededException,
+  SessionStoppedException,
+} from '../session/session-engine-controls';
+import type { CredentialState } from '../session/session-credential-state';
 import { resolveMaxConcurrentSessions } from '../session/session-engine-lifecycle.service';
 
 /**
@@ -30,6 +43,9 @@ const TAKEOVER_STATUSES = new Set<SessionStatus>([
 
 /** Pause between successive engine launches, matching the boot auto-start's Chromium stagger. */
 const TAKEOVER_START_STAGGER_MS = 2000;
+
+/** Upper bound on waiting for an in-flight takeover sweep in beforeApplicationShutdown (after engines shut down). */
+export const TAKEOVER_SHUTDOWN_WAIT_MS = 1_000;
 
 /**
  * How many lease TTLs past its expiry a lease must be before the status correction treats its holder
@@ -62,18 +78,20 @@ const STRANDED_LEASE_TTL_MULTIPLE = 2;
  * /start, so the sweep only starts sessions.
  */
 @Injectable()
-export class SessionTakeoverService implements OnApplicationBootstrap, OnModuleDestroy {
+export class SessionTakeoverService implements OnApplicationBootstrap, OnModuleDestroy, BeforeApplicationShutdown {
   private readonly logger = createLogger('SessionTakeoverService');
   private sweepTimer?: ReturnType<typeof setInterval>;
-  private sweepInFlight = false;
+  private sweepPromise: Promise<void> | null = null;
+  private staggerAbort: AbortController | null = null;
   /**
-   * Set by onModuleDestroy. Clearing the interval stops the NEXT sweep; it does nothing about one
-   * already running, which is neither aborted nor awaited. Without this signal a sweep mid-flight
-   * during a rolling restart could construct and register an engine after the shutdown path had
-   * already emptied the registry — nothing would tear it down — and claim the ownership lease for a
-   * process about to exit, pinning the session to a dead node until the lease lapsed.
+   * Set by onModuleDestroy. Clearing the interval stops the NEXT sweep and signals any active
+   * sweep/stagger to abort while onModuleDestroy awaits the active sweep promise.
    */
   private shuttingDown = false;
+  /** Sessions already warned about absent local auth credentials, pruned when they leave the lapsed set. */
+  private readonly missingCredsWarned = new Set<string>();
+  /** Sessions already warned about superseded local auth credentials, pruned when they leave the lapsed set. */
+  private readonly supersededCredsWarned = new Set<string>();
 
   constructor(
     private readonly sessionService: SessionService,
@@ -86,7 +104,11 @@ export class SessionTakeoverService implements OnApplicationBootstrap, OnModuleD
     // source session-engine-lifecycle and the liveness watchdog already consult.
     @Optional()
     private readonly shutdownService?: ShutdownService,
-  ) {}
+  ) {
+    this.shutdownService?.onShutdown?.(() => {
+      this.staggerAbort?.abort();
+    });
+  }
 
   /** True once EITHER the drain has begun or Nest has torn this module down. */
   private get stopping(): boolean {
@@ -101,36 +123,58 @@ export class SessionTakeoverService implements OnApplicationBootstrap, OnModuleD
     // process holds. The adopt loop below is still behind the flag: an operator who disabled
     // auto-start asked for no spontaneous engine starts, not for a dashboard that lies.
     const sweepMs = this.configService?.get<number>('session.takeoverSweepMs', 30_000) ?? 30_000;
-    const runSweep = (): void => {
+    const jitterCap = Math.min(5_000, Math.floor(sweepMs / 4));
+    const jitterMs = jitterCap > 0 ? Math.floor(Math.random() * jitterCap) : 0;
+    const tick = (): void => {
       // At most one sweep at a time: a slow start (Chromium launch) must not stack a second sweep
-      // on top of the first — the claim would refuse, but the log noise and DB churn are pointless.
-      if (this.sweepInFlight) return;
-      this.sweepInFlight = true;
-      void this.sweep()
-        .catch(error =>
-          this.logger.warn('Takeover sweep failed', {
-            error: error instanceof Error ? error.message : String(error),
-          }),
-        )
-        .finally(() => {
-          this.sweepInFlight = false;
-        });
+      // on top of the first (the claim would refuse, making the log noise and DB churn pointless).
+      if (this.sweepPromise) return;
+      void this.sweep().catch(error =>
+        this.logger.warn('Takeover sweep failed', {
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      );
     };
-    // Run once immediately, not just on the timer's first tick (up to takeoverSweepMs away): the
-    // sweep is also what retries a session boot auto-start missed (see sweep()'s call to
-    // sessionService.retryAutoStart), so waiting a full interval before the first attempt costs a
-    // single-replica restart that much extra downtime for no safety benefit — this pass can only ever
-    // adopt what boot auto-start itself was already allowed to.
-    runSweep();
-    this.sweepTimer = setInterval(runSweep, sweepMs);
+    // Run once immediately: the sweep also retries a session that boot auto-start missed.
+    tick();
+    this.sweepTimer = setInterval(tick, sweepMs + jitterMs);
     this.sweepTimer.unref?.();
   }
 
+  /**
+   * Stop scheduling new sweeps and abort any stagger delay immediately, WITHOUT awaiting
+   * `this.sweepPromise`: Nest destroys TakeoverModule before SessionModule, so awaiting an
+   * in-flight `sessionService.start()` here would deadlock graceful shutdown until
+   * `SessionService.onModuleDestroy()` (`engineLifecycle.shutdown()`) could run.
+   */
   onModuleDestroy(): void {
     this.shuttingDown = true;
     if (this.sweepTimer) {
       clearInterval(this.sweepTimer);
       this.sweepTimer = undefined;
+    }
+    this.staggerAbort?.abort();
+  }
+
+  /**
+   * Drain any in-flight takeover sweep AFTER every `onModuleDestroy()` hook (including
+   * `SessionService.onModuleDestroy()` tearing down in-flight engines) and BEFORE the database
+   * closes in `onApplicationShutdown()`, bounded by {@link TAKEOVER_SHUTDOWN_WAIT_MS}.
+   */
+  async beforeApplicationShutdown(): Promise<void> {
+    const running = this.sweepPromise;
+    if (!running) return;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([
+        running.catch(() => undefined),
+        new Promise<void>(resolve => {
+          timer = setTimeout(resolve, TAKEOVER_SHUTDOWN_WAIT_MS);
+          timer.unref?.();
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   }
 
@@ -142,6 +186,17 @@ export class SessionTakeoverService implements OnApplicationBootstrap, OnModuleD
    */
   async sweep(): Promise<void> {
     if (this.stopping) return;
+    const run = this.runSweep();
+    this.sweepPromise = run;
+    try {
+      await run;
+    } finally {
+      if (this.sweepPromise === run) this.sweepPromise = null;
+    }
+  }
+
+  private async runSweep(): Promise<void> {
+    if (this.stopping) return;
 
     // Retry boot auto-start's own scan (claimable + disconnected + linked + not operator-stopped),
     // which runs exactly once at boot: a session that scan missed (a container recreate interrupted
@@ -152,6 +207,7 @@ export class SessionTakeoverService implements OnApplicationBootstrap, OnModuleD
     await this.sessionService.retryAutoStart();
 
     const lapsed = await this.ownership.lapsedHeldByOthers();
+    if (this.stopping) return;
 
     // Correct the stale statuses BEFORE adopting: a row this pass goes on to start gets its
     // INITIALIZING written by start() afterwards, so the correction can never land on a live engine.
@@ -177,8 +233,56 @@ export class SessionTakeoverService implements OnApplicationBootstrap, OnModuleD
       if (wentDown) void this.sessionService.noteSessionsLeftDown();
       return;
     }
-    const eligible = lapsed.filter(session => this.isEligible(session));
+    const lapsedIds = new Set(lapsed.map(session => session.id));
+    for (const id of [...this.missingCredsWarned]) {
+      if (!lapsedIds.has(id)) this.missingCredsWarned.delete(id);
+    }
+    for (const id of [...this.supersededCredsWarned]) {
+      if (!lapsedIds.has(id)) this.supersededCredsWarned.delete(id);
+    }
+    const eligible = lapsed.filter(session => {
+      if (!this.isEligible(session)) return false;
+      const credState = this.sessionCredentialState(session);
+      if (credState === 'absent') {
+        if (!this.missingCredsWarned.has(session.id)) {
+          this.missingCredsWarned.add(session.id);
+          this.logger.warn(
+            `Takeover skipped for session ${session.name}: stored auth credentials are not present on this node`,
+            {
+              sessionId: session.id,
+              fromNode: session.nodeId,
+              pairedNodeId: session.pairedNodeId ?? undefined,
+              action: 'takeover_skipped_no_credentials',
+            },
+          );
+        }
+        return false;
+      }
+      if (credState === 'superseded') {
+        if (!this.supersededCredsWarned.has(session.id)) {
+          this.supersededCredsWarned.add(session.id);
+          this.logger.warn(
+            `Takeover skipped for session ${session.name}: local auth credentials differ from the recorded pairing`,
+            {
+              sessionId: session.id,
+              fromNode: session.nodeId,
+              pairedNodeId: session.pairedNodeId ?? undefined,
+              action: 'credentials_superseded',
+            },
+          );
+        }
+        return false;
+      }
+      this.missingCredsWarned.delete(session.id);
+      this.supersededCredsWarned.delete(session.id);
+      return true;
+    });
     if (eligible.length === 0) return;
+    // Shuffle eligible sessions per sweep so competing replicas do not walk identical IDs in lockstep.
+    for (let i = eligible.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [eligible[i], eligible[j]] = [eligible[j], eligible[i]];
+    }
 
     for (let i = 0; i < eligible.length; i++) {
       const session = eligible[i];
@@ -194,6 +298,7 @@ export class SessionTakeoverService implements OnApplicationBootstrap, OnModuleD
         });
         return;
       }
+      let lostRace = false;
       try {
         await this.sessionService.start(session.id);
         this.logger.log(`Adopted session ${session.name} from lapsed node ${session.nodeId ?? '?'}`, {
@@ -202,7 +307,33 @@ export class SessionTakeoverService implements OnApplicationBootstrap, OnModuleD
           action: 'session_takeover',
         });
       } catch (error) {
-        if (error instanceof SessionStoppedException) {
+        if (error instanceof SessionCredentialsMissingException) {
+          if (!this.missingCredsWarned.has(session.id)) {
+            this.missingCredsWarned.add(session.id);
+            this.logger.warn(
+              `Takeover skipped for session ${session.name}: stored auth credentials are not present on this node`,
+              {
+                sessionId: session.id,
+                fromNode: session.nodeId,
+                pairedNodeId: session.pairedNodeId ?? undefined,
+                action: 'takeover_skipped_no_credentials',
+              },
+            );
+          }
+        } else if (error instanceof SessionCredentialsSupersededException) {
+          if (!this.supersededCredsWarned.has(session.id)) {
+            this.supersededCredsWarned.add(session.id);
+            this.logger.warn(
+              `Takeover skipped for session ${session.name}: local auth credentials differ from the recorded pairing`,
+              {
+                sessionId: session.id,
+                fromNode: session.nodeId,
+                pairedNodeId: session.pairedNodeId ?? undefined,
+                action: 'credentials_superseded',
+              },
+            );
+          }
+        } else if (error instanceof SessionStoppedException) {
           // Stopped between the sweep's read and this start; the start refused it, as it should.
           this.logger.debug(`Session ${session.name} skipped: stopped by an operator`, { sessionId: session.id });
         } else if (error instanceof ServerShuttingDownException) {
@@ -210,7 +341,8 @@ export class SessionTakeoverService implements OnApplicationBootstrap, OnModuleD
           this.logger.debug(`Takeover of session ${session.name} abandoned: shutting down`, { sessionId: session.id });
           return;
         } else if (error instanceof ConflictException) {
-          // A peer won the race — exactly the claim doing its job.
+          // A peer won the race: nothing launched locally, so move to the next candidate without staggering.
+          lostRace = true;
           this.logger.debug(`Session ${session.name} was adopted by another node first`, { sessionId: session.id });
         } else {
           this.logger.warn(`Takeover start failed for session ${session.name}`, {
@@ -219,10 +351,41 @@ export class SessionTakeoverService implements OnApplicationBootstrap, OnModuleD
           });
         }
       }
-      if (i < eligible.length - 1) {
-        await new Promise(resolve => setTimeout(resolve, TAKEOVER_START_STAGGER_MS));
+      if (!lostRace && i < eligible.length - 1) {
+        if (!(await this.waitStagger(TAKEOVER_START_STAGGER_MS))) return;
       }
     }
+  }
+
+  private waitStagger(ms: number): Promise<boolean> {
+    if (this.stopping || ms <= 0) return Promise.resolve(!this.stopping);
+    const ac = new AbortController();
+    this.staggerAbort = ac;
+    return new Promise<boolean>(resolve => {
+      const onAbort = () => {
+        clearTimeout(timer);
+        if (this.staggerAbort === ac) this.staggerAbort = null;
+        resolve(false);
+      };
+      const timer = setTimeout(() => {
+        ac.signal.removeEventListener('abort', onAbort);
+        if (this.staggerAbort === ac) this.staggerAbort = null;
+        resolve(!this.stopping);
+      }, ms);
+      timer.unref?.();
+      if (ac.signal.aborted) {
+        onAbort();
+        return;
+      }
+      ac.signal.addEventListener('abort', onAbort, { once: true });
+    });
+  }
+
+  private sessionCredentialState(session: Session): CredentialState {
+    if (typeof this.sessionService.credentialState === 'function') {
+      return this.sessionService.credentialState(session.id, session);
+    }
+    return this.sessionService.hasLocalCredentials(session.id) ? 'unknown' : 'absent';
   }
 
   /** The same count the start path's MAX_CONCURRENT_SESSIONS check uses. */

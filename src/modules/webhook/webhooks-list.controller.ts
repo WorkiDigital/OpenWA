@@ -1,4 +1,14 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post, Query } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  ForbiddenException,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiQuery } from '@nestjs/swagger';
 import { WebhookService } from './webhook.service';
 import { WebhookRedriveResult, WebhookRedriveService, emptyWebhookRedriveResult } from './webhook-redrive.service';
@@ -14,6 +24,7 @@ import { ApiKeyCapability } from '../auth/api-key-permissions';
 import { ApiKey, ApiKeyRole } from '../auth/entities/api-key.entity';
 import { AuditService } from '../audit/audit.service';
 import { AuditAction } from '../audit/entities/audit-log.entity';
+import { resolveSessionScope } from '../../common/security/session-scope';
 
 @ApiTags('webhooks')
 @Controller('webhooks')
@@ -38,7 +49,7 @@ export class WebhooksListController {
       'final. A later successful delivery removes the row. Most recent first.',
     type: [WebhookDeliveryFailureDto],
   })
-  @ApiQuery({ name: 'sessionId', required: false, description: 'Filter to a single session' })
+  @ApiQuery({ name: 'sessionId', required: false, type: String, description: 'Filter to a single session' })
   @ApiQuery({
     name: 'limit',
     required: false,
@@ -48,10 +59,13 @@ export class WebhooksListController {
   @ApiQuery({ name: 'offset', required: false, type: 'integer', description: 'Number of records to skip (for paging)' })
   async deliveryFailures(
     @CurrentApiKey() apiKey?: ApiKey,
-    @Query('sessionId') sessionId?: string,
+    @Query('sessionId') sessionId?: string | string[],
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
   ): Promise<Array<WebhookDeliveryFailure & { replayable: boolean }>> {
+    if (sessionId !== undefined && (typeof sessionId !== 'string' || sessionId.includes('\0'))) {
+      throw new BadRequestException('sessionId must be a single string without NUL bytes');
+    }
     // Scope to the calling key's allowedSessions so a session-restricted ADMIN key cannot read another
     // session's failed-delivery URLs/errors via the `sessionId` query param (which bypasses the guard).
     return this.webhookService.listDeliveryFailures(
@@ -83,10 +97,25 @@ export class WebhooksListController {
       'never touched.',
     type: WebhookRedriveResultDto,
   })
+  @ApiResponse({
+    status: 403,
+    description: "Key role is below ADMIN, or the requested sessionId is outside the key's allowedSessions",
+  })
+  @ApiResponse({
+    status: 503,
+    description: 'Webhook redrive queue is saturated; retry after active batches drain',
+  })
   async redriveDeliveryFailures(
     @Body() dto: RedriveWebhookDeliveriesDto,
     @CurrentApiKey() apiKey?: ApiKey,
   ): Promise<WebhookRedriveResult> {
+    if (
+      dto.sessionId !== undefined &&
+      (resolveSessionScope(apiKey?.allowedSessions, dto.sessionId)?.length === 0 ||
+        (Boolean(apiKey?.allowedSessions?.length) && !apiKey!.allowedSessions!.includes(dto.sessionId)))
+    ) {
+      throw new ForbiddenException(`API key is not permitted to redrive deliveries for session "${dto.sessionId}"`);
+    }
     // A redrive sends real events, so every batch is audited with its counts (no payload content): one that fails part
     // way with what it sent before, and the error.
     const progress = emptyWebhookRedriveResult();

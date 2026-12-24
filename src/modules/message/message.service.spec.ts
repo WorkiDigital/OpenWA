@@ -303,6 +303,22 @@ describe('MessageService', () => {
       delete (repository as unknown as { manager?: unknown }).manager;
     });
 
+    it('schema-qualifies messages in the cursor anchor subquery on PostgreSQL custom schemas', async () => {
+      const qb = makeCursorQb([{ id: 'm-2' } as Message]);
+      (repository.createQueryBuilder as jest.Mock).mockReturnValue(qb);
+      (repository as unknown as { manager: unknown }).manager = {
+        connection: { options: { type: 'postgres', schema: 'custom_data' } },
+      };
+
+      try {
+        await service.getMessages('sess-1', { after: 'm-1' });
+        const [clause] = qb.andWhere.mock.calls[0] as [string];
+        expect(clause).toContain('FROM "custom_data"."messages" anchor');
+      } finally {
+        delete (repository as unknown as { manager?: unknown }).manager;
+      }
+    });
+
     /**
      * The unary `+` sort key is SQLite-only. PostgreSQL has no unary `+` for timestamps, and TypeORM
      * leaves the bare `message.createdAt` after it unquoted, so a chat page there would 500.
@@ -1166,6 +1182,27 @@ describe('MessageService', () => {
       await service.editMessage('sess-1', { chatId: 'test@c.us', messageId: 'wa-msg-1', body: 'edited' });
 
       expect(pacing.assertSendAllowed).toHaveBeenCalledWith('sess-1', 'test@c.us', { hold: false });
+    });
+
+    // As for every sender, the gate and pacing read the chat as a send files it, so a plugin matches an edit by the id
+    // it saw on the send. The engine still edits in the chat the caller named.
+    it('hands the gate and pacing the chat as a send files it, and the engine the chat as the caller named it', async () => {
+      await service.editMessage('sess-1', { chatId: '6281234567890:5@C.US', messageId: 'wa-msg-1', body: 'edited' });
+
+      expect(hookManager.execute).toHaveBeenCalledWith(
+        'message:sending',
+        expect.objectContaining({
+          type: 'edit',
+          input: expect.objectContaining({ chatId: '6281234567890@c.us' }) as unknown,
+        }),
+        expect.any(Object),
+      );
+      // Pacing also reads the chat's history under the id as written, where an earlier version filed its sends.
+      expect(pacing.assertSendAllowed).toHaveBeenCalledWith('sess-1', '6281234567890@c.us', {
+        hold: false,
+        writtenAs: '6281234567890:5@C.US',
+      });
+      expect(mockEngine.editMessage).toHaveBeenCalledWith('6281234567890:5@C.US', 'wa-msg-1', 'edited');
     });
 
     it('lets a plugin block an edit before the engine is called', async () => {

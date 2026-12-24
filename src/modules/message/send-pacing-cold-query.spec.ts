@@ -2,6 +2,7 @@ import { DataSource } from 'typeorm';
 import { HttpException } from '@nestjs/common';
 import { SEND_PACING_LIMITED, SendPacingService } from './send-pacing.service';
 import { Message, MessageDirection } from './entities/message.entity';
+import { PacingChatSpelling } from './entities/pacing-chat-spelling.entity';
 import { Session } from '../session/entities/session.entity';
 import { computeSendPacingConfig } from './send-pacing.config';
 import type { ConfigService } from '@nestjs/config';
@@ -9,6 +10,7 @@ import { GroupService } from '../group/group.service';
 import { EngineRegistry } from '../../engine/engine-registry.service';
 import type { IWhatsAppEngine } from '../../engine/interfaces/whatsapp-engine.interface';
 import { EngineRefusedError } from '../../common/errors/engine-refused.error';
+import type { MessageProjector } from '../session/message-projector.service';
 
 /**
  * The cold-reachout count is the one piece of this feature that cannot be proven with a mocked
@@ -39,11 +41,16 @@ describe('cold-reachout counting against a real database', () => {
           : undefined,
     }) as unknown as ConfigService;
 
-  const addMessage = (chatId: string, at: string, direction = MessageDirection.OUTGOING): Promise<unknown> =>
+  const addMessage = (
+    chatId: string,
+    at: string,
+    direction = MessageDirection.OUTGOING,
+    timestamp: number | null = null,
+  ): Promise<unknown> =>
     ds.query(
-      `INSERT INTO "messages" ("id","sessionId","chatId","from","to","type","direction","createdAt")
-       VALUES (?,?,?,'a','b','text',?,?)`,
-      [`${chatId}-${at}-${direction}`, 's1', chatId, direction, at],
+      `INSERT INTO "messages" ("id","sessionId","chatId","from","to","type","direction","createdAt","timestamp")
+       VALUES (?,?,?,'a','b','text',?,?,?)`,
+      [`${chatId}-${at}-${direction}`, 's1', chatId, direction, at, timestamp],
     );
 
   beforeEach(async () => {
@@ -51,7 +58,7 @@ describe('cold-reachout counting against a real database', () => {
     ds = new DataSource({
       type: 'better-sqlite3',
       database: ':memory:',
-      entities: [Message, Session],
+      entities: [Message, Session, PacingChatSpelling],
       synchronize: true,
     });
     await ds.initialize();
@@ -109,6 +116,39 @@ describe('cold-reachout counting against a real database', () => {
     await expect(service.assertSendAllowed('s1', 'stranger@c.us')).resolves.toBeInstanceOf(Function);
 
     await addMessage('cold-3@c.us', TODAY);
+    await expect(service.assertSendAllowed('s1', 'stranger-2@c.us')).rejects.toMatchObject({ status: 429 });
+  });
+
+  // A plugin that answers from its `message:received` hook sends before the message it answers has a row.
+  it('lets a reply through while the message it answers is still in its hooks', async () => {
+    const arriving = jest.fn((sessionId: string, chatIds: readonly string[]) =>
+      [sessionId, ...chatIds].join().startsWith('s1,wrote-now@c.us'),
+    );
+    service = new SendPacingService(
+      ds.getRepository(Message),
+      ds.getRepository(Session),
+      config({ coldSchedule: [1] }),
+      undefined,
+      undefined,
+      { hasMessageInFlight: arriving } as unknown as MessageProjector,
+    );
+    await addMessage('cold-1@c.us', TODAY);
+
+    await expect(service.assertSendAllowed('s1', 'wrote-now@c.us')).resolves.toBeInstanceOf(Function);
+    await expect(service.assertSendAllowed('s1', 'stranger@c.us')).rejects.toMatchObject({ status: 429 });
+  });
+
+  it('does not count a reply whose row was written before the row of the message it answers', async () => {
+    const nine = Date.parse(TODAY) / 1000;
+    await addMessage('answered@c.us', '2026-08-03T09:00:00.100Z', MessageDirection.OUTGOING, nine + 1);
+    await addMessage('answered@c.us', '2026-08-03T09:00:03.000Z', MessageDirection.INCOMING, nine);
+    // Ours first: the message that came back was written after it.
+    await addMessage('cold-1@c.us', TODAY, MessageDirection.OUTGOING, nine);
+    await addMessage('cold-1@c.us', '2026-08-03T09:00:03.000Z', MessageDirection.INCOMING, nine + 2);
+    await addMessage('cold-2@c.us', TODAY, MessageDirection.OUTGOING, nine);
+
+    await expect(service.assertSendAllowed('s1', 'stranger@c.us')).resolves.toBeInstanceOf(Function);
+    await addMessage('cold-3@c.us', TODAY, MessageDirection.OUTGOING, nine);
     await expect(service.assertSendAllowed('s1', 'stranger-2@c.us')).rejects.toMatchObject({ status: 429 });
   });
 
@@ -213,7 +253,7 @@ describe('group reachouts against a real database', () => {
     ds = new DataSource({
       type: 'better-sqlite3',
       database: ':memory:',
-      entities: [Message, Session],
+      entities: [Message, Session, PacingChatSpelling],
       synchronize: true,
     });
     await ds.initialize();
@@ -500,7 +540,7 @@ describe('concurrent sends against a real database', () => {
     ds = new DataSource({
       type: 'better-sqlite3',
       database: ':memory:',
-      entities: [Message, Session],
+      entities: [Message, Session, PacingChatSpelling],
       synchronize: true,
     });
     await ds.initialize();
@@ -944,5 +984,74 @@ describe('concurrent sends against a real database', () => {
     jest.setSystemTime(NOW.getTime() + 60_000);
 
     expect(await send(service, 'known@c.us', 9)).toBe(true);
+  });
+
+  it('skips redundant cold-history queries for repeat admissions of an already-held cold chat while keeping the cold hold', async () => {
+    const service = build([100], [1]);
+    const repo = ds.getRepository(Message);
+    const existsSpy = jest.spyOn(repo, 'exists');
+    const qbSpy = jest.spyOn(repo, 'createQueryBuilder');
+
+    const settleFirst = await service.assertSendAllowed('s1', 'album-target@c.us', { whilePreparing: true });
+    const existsAfterFirst = existsSpy.mock.calls.length;
+    const qbAfterFirst = qbSpy.mock.calls.length;
+    expect(existsAfterFirst).toBeGreaterThan(0);
+    expect(qbAfterFirst).toBeGreaterThan(0);
+
+    // Repeat admissions for the same held cold chat (e.g. remaining album items) skip cold probes.
+    const settleSecond = await service.assertSendAllowed('s1', 'album-target@c.us', { whilePreparing: true });
+    const settleThird = await service.assertSendAllowed('s1', 'album-target@s.whatsapp.net', { whilePreparing: true });
+    expect(existsSpy.mock.calls.length).toBe(existsAfterFirst);
+    expect(qbSpy.mock.calls.length).toBe(qbAfterFirst);
+
+    // Handing back the first admission still leaves the second holding the cold slot against other strangers.
+    settleFirst?.(false);
+    await expect(service.assertSendAllowed('s1', 'other-stranger@c.us')).rejects.toMatchObject({ status: 429 });
+
+    settleSecond?.(false);
+    settleThird?.(false);
+    await expect(service.assertSendAllowed('s1', 'other-stranger@c.us')).resolves.toBeDefined();
+    existsSpy.mockRestore();
+    qbSpy.mockRestore();
+  });
+
+  it('does not double-count a repeat cold admission for an already-persisted chat after another cold chat landed', async () => {
+    const service = build([10_000], [3]);
+    expect(await send(service, 'a@c.us', 1)).toBe(true);
+    expect(await send(service, 'b@c.us', 2)).toBe(true);
+    // Repeat send to A within 10s hits the heldCold fast path after B already saw A persisted.
+    expect(await send(service, 'a@c.us', 3)).toBe(true);
+
+    // Only two distinct cold chats (A and B) were reached, so C must succeed under cap 3.
+    expect(await send(service, 'c@c.us', 4)).toBe(true);
+    await expect(service.assertSendAllowed('s1', 'd@c.us')).rejects.toMatchObject({ status: 429 });
+  });
+
+  it('keeps counting a repeat cold admission when the earlier admission for the same chat fails and releases', async () => {
+    const service = build([10_000], [2]);
+    const releaseA1 = await service.assertSendAllowed('s1', 'a@c.us', { whilePreparing: true });
+    expect(await send(service, 'b@c.us', 1)).toBe(true);
+    const releaseA2 = await service.assertSendAllowed('s1', 'a@c.us', { whilePreparing: true });
+
+    // A1 fails and releases while A2 is still held; A2 becomes the earliest hold for A and still counts.
+    releaseA1?.(false);
+    await expect(service.assertSendAllowed('s1', 'c@c.us')).rejects.toMatchObject({ status: 429 });
+
+    // Once A2 also releases without sending, only B counts and C fits under cap 2.
+    releaseA2?.(false);
+    expect(await send(service, 'c@c.us', 2)).toBe(true);
+  });
+
+  it('chunks large participant lists in assertReachoutAllowed to stay under SQLite bind-parameter limits', async () => {
+    const service = build([100], [1000]);
+    const repo = ds.getRepository(Message);
+    const qbSpy = jest.spyOn(repo, 'createQueryBuilder');
+    const contacts = Array.from({ length: 600 }, (_, i) => `628000${String(i).padStart(6, '0')}@c.us`);
+
+    const reservation = await service.assertReachoutAllowed('s1', contacts);
+    expect(reservation.coldCount).toBe(600);
+    // 600 contacts x 2 dialect variants = 1200 forms -> at least 3 chunks of <= 500.
+    expect(qbSpy.mock.calls.length).toBeGreaterThanOrEqual(3);
+    qbSpy.mockRestore();
   });
 });

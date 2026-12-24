@@ -1,3 +1,4 @@
+import { writeAfterRestore } from '../../database/postgres-restore-lock';
 import { Injectable, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'node:crypto';
@@ -7,10 +8,12 @@ import type { MessageEngineRef } from '../message/entities/message.entity';
 import { createLogger } from '../../common/services/logger.service';
 import { SHUTDOWN_MAINTENANCE_WAIT_MS } from '../../common/services/shutdown-budget';
 import { pruneInBatches } from '../../common/utils/batched-prune';
+import { MAX_RETENTION_DAYS, resolveSignedIntEnv } from '../../common/utils/env-int';
 import { RECOVERY_MAX_BYTES } from '../../common/utils/recovery-queue';
 import { RecoveryJournal } from '../../common/utils/recovery-journal';
 import { startGuardedInterval } from '../../common/utils/guarded-interval';
 import { isTransientDbError, isUniqueViolation } from '../../common/utils/db-errors';
+import { warmFind, warmQuery } from '../../database/off-thread-reads';
 
 const DEFAULT_OUTBOX_RETENTION_DAYS = 7;
 const DEFAULT_OUTBOX_PRUNE_MAX_ROWS = 100_000;
@@ -21,11 +24,15 @@ const DEFAULT_OUTBOX_PRUNE_MAX_ROWS = 100_000;
 const CAPPED_PRUNE_FOLLOW_UP_MS = 60_000;
 /** Upper bound on waiting for an active outbox prune pass during shutdown. */
 const OUTBOX_PRUNE_SHUTDOWN_WAIT_MS = SHUTDOWN_MAINTENANCE_WAIT_MS;
+export const DAILY_OUTBOX_PRUNE_JITTER_MS = 60 * 60 * 1000;
 /**
  * Maximum outbox rows inserted per statement: 10 bound parameters per row yields at most 900
  * variables per query, safely below SQLite's 999 bind limit and PostgreSQL's 65535 limit.
  */
 export const OUTBOX_OPEN_BATCH_CHUNK_SIZE = 90;
+
+/** Delivery keys per engine-report lookup: each adds a term to one condition, which SQLite nests at most 1000 deep. */
+const ENGINE_REF_LOOKUP_CHUNK = 400;
 
 /**
  * How long a stranded delivery whose stored payload cannot be read is left out of the page reads, as the ingress sweep
@@ -205,6 +212,7 @@ export function redactedMessagePayload(payload: Record<string, unknown>): Record
     mentionedIds,
     isForwarded,
     forwardingScore,
+    adReferral,
     edited,
     ...kept
   } = payload;
@@ -380,14 +388,15 @@ export class WebhookOutboxService implements OnModuleInit, OnModuleDestroy {
    * deleting one on age would discard the very thing this table exists to protect.
    */
   onModuleInit(): void {
-    const parsed = Number.parseInt(process.env.WEBHOOK_OUTBOX_RETENTION_DAYS ?? '', 10);
-    let days = Number.isInteger(parsed) ? parsed : DEFAULT_OUTBOX_RETENTION_DAYS;
+    let days = resolveSignedIntEnv(process.env.WEBHOOK_OUTBOX_RETENTION_DAYS, DEFAULT_OUTBOX_RETENTION_DAYS);
     if (days <= 0) {
       this.logger.warn(
         `WEBHOOK_OUTBOX_RETENTION_DAYS=${String(process.env.WEBHOOK_OUTBOX_RETENTION_DAYS)} would let the ` +
           `outbound delivery record grow without bound; falling back to ${DEFAULT_OUTBOX_RETENTION_DAYS} days`,
       );
       days = DEFAULT_OUTBOX_RETENTION_DAYS;
+    } else if (days > MAX_RETENTION_DAYS) {
+      days = MAX_RETENTION_DAYS;
     }
     const onError = (err: unknown): void => this.logger.error('Outbound delivery record prune failed', String(err));
     const run = async (): Promise<void> => {
@@ -402,7 +411,8 @@ export class WebhookOutboxService implements OnModuleInit, OnModuleDestroy {
         this.pruneFollowUp.unref?.();
       }
     };
-    this.stopPruneInterval = startGuardedInterval(run, 24 * 60 * 60 * 1000, onError);
+    const jitterMs = Math.floor(Math.random() * DAILY_OUTBOX_PRUNE_JITTER_MS);
+    this.stopPruneInterval = startGuardedInterval(run, 24 * 60 * 60 * 1000 + jitterMs, onError);
   }
 
   async onModuleDestroy(): Promise<void> {
@@ -438,6 +448,7 @@ export class WebhookOutboxService implements OnModuleInit, OnModuleDestroy {
       const settledDeleted = await pruneInBatches({
         repository: this.outbox,
         where: { ...settled, engineRef: IsNull() },
+        payload: 'payload',
         maxRows,
         stopped: () => this.stopped,
       });
@@ -447,6 +458,7 @@ export class WebhookOutboxService implements OnModuleInit, OnModuleDestroy {
       // message reaches that copy by what the row says the engine reported. Few rows have one, so only looked for then.
       const moved = { ...settled, engineRef: Not(IsNull()) };
       const hasMoved = typeof this.outbox.exists === 'function' && (await this.outbox.exists({ where: moved }));
+      const failuresTable = this.qualifyTable('webhook_delivery_failures');
       const movedDeleted = hasMoved
         ? await pruneInBatches({
             repository: this.outbox,
@@ -454,9 +466,10 @@ export class WebhookOutboxService implements OnModuleInit, OnModuleDestroy {
               ...moved,
               idempotencyKey: Raw(
                 key =>
-                  `NOT EXISTS (SELECT 1 FROM "webhook_delivery_failures" "kept" WHERE "kept"."idempotencyKey" = ${key} AND "kept"."payload" IS NOT NULL)`,
+                  `NOT EXISTS (SELECT 1 FROM ${failuresTable} "kept" WHERE "kept"."idempotencyKey" = ${key} AND "kept"."payload" IS NOT NULL)`,
               ),
             },
+            payload: 'payload',
             maxRows: remaining,
             stopped: () => this.stopped,
           })
@@ -472,6 +485,7 @@ export class WebhookOutboxService implements OnModuleInit, OnModuleDestroy {
       const legacyDeleted = await pruneInBatches({
         repository: this.outbox,
         where: { state: IsNull(), createdAt: LessThan(cutoff) },
+        payload: 'payload',
         maxRows: remaining,
         stopped: () => this.stopped,
       });
@@ -631,6 +645,54 @@ export class WebhookOutboxService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * Return the subset of `rows` (message-delivery events only) whose `(webhookId, idempotencyKey)`
+   * is already held in the outbox by a different event (for example, `message.received` already owns
+   * the row when `message.sent` arrives for a Note-to-Self message).
+   *
+   * When `manager` is provided, lookup errors propagate inside the caller's transaction; standalone
+   * lookups log and return `[]` so fail-open dispatch continues.
+   */
+  async findCrossEventConflicts(rows: readonly OutboxOpenRow[], manager?: EntityManager): Promise<OutboxOpenRow[]> {
+    const candidates = rows.filter(row => MESSAGE_DELIVERY_EVENTS.includes(row.event));
+    if (candidates.length === 0) return [];
+    const targetRepo = manager ? manager.getRepository(WebhookOutboxEvent) : this.outbox;
+    if (typeof targetRepo.find !== 'function') return [];
+
+    const lookup = async (): Promise<OutboxOpenRow[]> => {
+      const uniquePairs: Array<{ webhookId: string; idempotencyKey: string }> = [];
+      const seen = new Set<string>();
+      for (const { webhookId, idempotencyKey } of candidates) {
+        const pairKey = `${webhookId}\u0000${idempotencyKey}`;
+        if (seen.has(pairKey)) continue;
+        seen.add(pairKey);
+        uniquePairs.push({ webhookId, idempotencyKey });
+      }
+      const existingEventByKey = new Map<string, string>();
+      for (let offset = 0; offset < uniquePairs.length; offset += ENGINE_REF_LOOKUP_CHUNK) {
+        const existing = await targetRepo.find({
+          select: { webhookId: true, idempotencyKey: true, event: true },
+          where: uniquePairs.slice(offset, offset + ENGINE_REF_LOOKUP_CHUNK),
+        });
+        for (const row of existing) {
+          existingEventByKey.set(`${row.webhookId}\u0000${row.idempotencyKey}`, row.event);
+        }
+      }
+      return candidates.filter(row => {
+        const ownerEvent = existingEventByKey.get(`${row.webhookId}\u0000${row.idempotencyKey}`);
+        return ownerEvent !== undefined && ownerEvent !== row.event;
+      });
+    };
+
+    if (manager) return lookup();
+    try {
+      return await lookup();
+    } catch (error) {
+      this.logger.warn(`Could not inspect conflicting outbound delivery events: ${String(error)}`);
+      return [];
+    }
+  }
+
+  /**
    * Update the stored payload of an already-committed outbox row, pending or queued (for example, when an
    * edit or REST revoke changes a message between DB commit and live dispatch). Best-effort.
    */
@@ -638,10 +700,17 @@ export class WebhookOutboxService implements OnModuleInit, OnModuleDestroy {
     webhookId: string,
     idempotencyKey: string,
     payload: Record<string, unknown>,
+    event?: string,
   ): Promise<boolean> {
     try {
       const result = await this.outbox.update(
-        { webhookId, idempotencyKey, state: In(OPEN_STATES), payload: Not(IsNull()) },
+        {
+          webhookId,
+          idempotencyKey,
+          ...(event !== undefined ? { event } : {}),
+          state: In(OPEN_STATES),
+          payload: Not(IsNull()),
+        },
         { payload } as QueryDeepPartialEntity<WebhookOutboxEvent>,
       );
       return (result.affected ?? 0) > 0;
@@ -693,9 +762,11 @@ export class WebhookOutboxService implements OnModuleInit, OnModuleDestroy {
     }
     if (matching.length === 0) return;
     if (change.kind === 'close') {
-      await this.outbox.update(
-        { id: In(matching.map(row => row.id)), state: In(OPEN_STATES) },
-        { state: 'dispatched', payload: null, lastAttemptAt: new Date() },
+      await writeAfterRestore(this.outbox, target =>
+        target.update(
+          { id: In(matching.map(row => row.id)), state: In(OPEN_STATES) },
+          { state: 'dispatched', payload: null, lastAttemptAt: new Date() },
+        ),
       );
       return;
     }
@@ -719,15 +790,18 @@ export class WebhookOutboxService implements OnModuleInit, OnModuleDestroy {
     shouldApply?: MessageCopyPredicate,
   ): Promise<void> {
     if (typeof this.outbox.createQueryBuilder !== 'function') return;
-    const rows = await this.outbox
+    const query = this.outbox
       .createQueryBuilder('o')
       .where('o.sessionId = :sessionId', { sessionId })
       .andWhere('o.event IN (:...events)', { events: MESSAGE_CHANGE_EVENTS })
+      // Before the state, as findPendingForMessage tests it.
+      .andWhere("o.idempotencyKey LIKE :pattern ESCAPE '\\'", { pattern: messageEditKeys(sessionId, waMessageId) })
       .andWhere('o.state IN (:...states)', { states: OPEN_STATES })
       .andWhere('o.payload IS NOT NULL')
-      .andWhere("o.idempotencyKey LIKE :pattern ESCAPE '\\'", { pattern: messageEditKeys(sessionId, waMessageId) })
-      .addSelect('o.engineRef')
-      .getMany();
+      .addSelect('o.engineRef');
+    // The session's rows are walked through its index: on a reader thread first (see warmQuery).
+    await warmQuery(query);
+    const rows = await query.getMany();
     const matching: string[] = [];
     for (const row of rows) {
       if (row.payload?.messageId !== waMessageId) continue;
@@ -735,9 +809,11 @@ export class WebhookOutboxService implements OnModuleInit, OnModuleDestroy {
       matching.push(row.id);
     }
     if (matching.length === 0) return;
-    await this.outbox.update(
-      { id: In(matching), state: In(OPEN_STATES) },
-      { state: 'dispatched', payload: null, lastAttemptAt: new Date() },
+    await writeAfterRestore(this.outbox, target =>
+      target.update(
+        { id: In(matching), state: In(OPEN_STATES) },
+        { state: 'dispatched', payload: null, lastAttemptAt: new Date() },
+      ),
     );
   }
 
@@ -770,7 +846,6 @@ export class WebhookOutboxService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
-  /** Find still-open message outbox rows whose idempotencyKey matches `msg_<session>_<waId>_<webhookId>`. */
   /**
    * What the engine reported of the message each delivery key carries, where a handler filed it elsewhere, for the
    * copies a failed delivery keeps. The outbox row stays while such a copy does (see pruneSettled).
@@ -779,36 +854,44 @@ export class WebhookOutboxService implements OnModuleInit, OnModuleDestroy {
     webhookKeys: ReadonlyArray<{ webhookId: string; idempotencyKey: string }>,
   ): Promise<Map<string, MessageEngineRef>> {
     const refs = new Map<string, MessageEngineRef>();
-    if (webhookKeys.length === 0) return refs;
-    const rows = await this.outbox.find({
-      select: { webhookId: true, idempotencyKey: true, engineRef: true },
-      where: { idempotencyKey: In(webhookKeys.map(k => k.idempotencyKey)), engineRef: Not(IsNull()) },
-    });
-    for (const row of rows) if (row.engineRef) refs.set(`${row.webhookId}\u0000${row.idempotencyKey}`, row.engineRef);
+    for (let offset = 0; offset < webhookKeys.length; offset += ENGINE_REF_LOOKUP_CHUNK) {
+      const rows = await this.outbox.find({
+        select: { webhookId: true, idempotencyKey: true, engineRef: true },
+        // By the pair its unique index leads with: by the key alone, every row of the outbox is read.
+        where: webhookKeys.slice(offset, offset + ENGINE_REF_LOOKUP_CHUNK).map(({ webhookId, idempotencyKey }) => ({
+          webhookId,
+          idempotencyKey,
+          engineRef: Not(IsNull()),
+        })),
+      });
+      for (const row of rows) if (row.engineRef) refs.set(`${row.webhookId}\u0000${row.idempotencyKey}`, row.engineRef);
+    }
     return refs;
   }
 
+  /** Find still-open message outbox rows whose idempotencyKey matches `msg_<session>_<waId>_<webhookId>`. */
   private async findPendingForMessage(sessionId: string, waMessageId: string): Promise<WebhookOutboxEvent[]> {
     const { pattern, keyFor } = messageDeliveryKeys(sessionId, waMessageId);
-    const candidates =
-      typeof this.outbox.createQueryBuilder === 'function'
-        ? await this.outbox
-            .createQueryBuilder('o')
-            .where('o.sessionId = :sessionId', { sessionId })
-            .andWhere('o.event IN (:...events)', { events: MESSAGE_DELIVERY_EVENTS })
-            .andWhere('o.state IN (:...states)', { states: OPEN_STATES })
-            .andWhere('o.payload IS NOT NULL')
-            .andWhere("o.idempotencyKey LIKE :pattern ESCAPE '\\'", { pattern })
-            .addSelect('o.engineRef')
-            .getMany()
-        : await this.outbox.find({
-            where: {
-              sessionId,
-              event: In(MESSAGE_DELIVERY_EVENTS),
-              state: In(OPEN_STATES),
-              payload: Not(IsNull()),
-            },
-          });
+    let candidates: WebhookOutboxEvent[];
+    if (typeof this.outbox.createQueryBuilder === 'function') {
+      const query = this.outbox
+        .createQueryBuilder('o')
+        .where('o.sessionId = :sessionId', { sessionId })
+        .andWhere('o.event IN (:...events)', { events: MESSAGE_DELIVERY_EVENTS })
+        // Before the state, which is stored after the payload: tested first, it would read the payload of every other
+        // message's open delivery on SQLite.
+        .andWhere("o.idempotencyKey LIKE :pattern ESCAPE '\\'", { pattern })
+        .andWhere('o.state IN (:...states)', { states: OPEN_STATES })
+        .andWhere('o.payload IS NOT NULL')
+        .addSelect('o.engineRef');
+      // The session's rows are walked through its index, and the message's read whole: on a reader thread first.
+      await warmQuery(query);
+      candidates = await query.getMany();
+    } else {
+      candidates = await this.outbox.find({
+        where: { sessionId, event: In(MESSAGE_DELIVERY_EVENTS), state: In(OPEN_STATES), payload: Not(IsNull()) },
+      });
+    }
     return candidates.filter(row => row.idempotencyKey === keyFor(row.webhookId));
   }
 
@@ -1044,6 +1127,16 @@ export class WebhookOutboxService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  private markLostCopyTaken(key: string, copy: UnwrittenCopy, change: MessageCopyChange): void {
+    if (copy.lost !== 'kept') return;
+    // Its content is gone, so the change cannot be judged on it: whatever names the message keeps the delivery's
+    // data off its failure row, as withholding is the safe side.
+    if (MESSAGE_CHANGE_EVENTS.includes(copy.event) && change.kind === 'rewrite') return;
+    copy.lost = 'taken';
+    this.journalCopy(key, copy);
+    if (copy.queued !== undefined) this.queuedCopyChanged?.(copy.queued, null, 'taken');
+  }
+
   /**
    * A change of a message reaches the copies kept for its deliveries whose outbox rows could not be written, as it
    * reaches their rows: a close withdraws them, a redaction leaves the placeholder, a rewrite the edited text unless the
@@ -1058,19 +1151,22 @@ export class WebhookOutboxService implements OnModuleInit, OnModuleDestroy {
   ): Promise<void> {
     for (const [key, copy] of this.unwritten) {
       if (copy.lost === 'kept' && copy.sessionId === sessionId && copy.messageId === waMessageId) {
-        // Its content is gone, so the change cannot be judged on it: whatever names the message keeps the delivery's
-        // data off its failure row, as withholding is the safe side.
-        if (MESSAGE_CHANGE_EVENTS.includes(copy.event) && change.kind === 'rewrite') continue;
-        copy.lost = 'taken';
-        this.journalCopy(key, copy);
-        if (copy.queued !== undefined) this.queuedCopyChanged?.(copy.queued, null, 'taken');
+        this.markLostCopyTaken(key, copy, change);
         continue;
       }
       if (copy.sessionId !== sessionId || !copy.data) continue;
       const edit = MESSAGE_CHANGE_EVENTS.includes(copy.event) && copy.data.messageId === waMessageId;
       const message = MESSAGE_DELIVERY_EVENTS.includes(copy.event) && copy.data.id === waMessageId;
       if (!(message || (edit && change.kind !== 'rewrite'))) continue;
+      if (copy.changed === 'redact' && change.kind === 'rewrite') continue;
       if (shouldApply && !(await shouldApply(copy.data, copy.engineRef))) continue;
+      // Re-check copy state after awaiting shouldApply: concurrent close, redact, or boundShed may have mutated it.
+      if (this.unwritten.get(key) !== copy) continue;
+      if (copy.lost) {
+        this.markLostCopyTaken(key, copy, change);
+        continue;
+      }
+      if (!copy.data || (copy.changed === 'redact' && change.kind === 'rewrite')) continue;
       const data = copy.shed || edit ? null : changedMessagePayload(copy.data, change);
       const taken =
         !data ||
@@ -1078,8 +1174,13 @@ export class WebhookOutboxService implements OnModuleInit, OnModuleDestroy {
         (await Promise.resolve(passes({ webhookId: splitUnwrittenKey(key)[0], event: copy.event }, data)).catch(
           () => true,
         ));
-      // Settled while the change was judged: nothing left to change.
+      // Re-check copy state after awaiting passes: a settled, dropped, withdrawn, or redacted copy must not be revived.
       if (this.unwritten.get(key) !== copy) continue;
+      if (copy.lost) {
+        this.markLostCopyTaken(key, copy, change);
+        continue;
+      }
+      if (!copy.data || (copy.changed === 'redact' && change.kind === 'rewrite')) continue;
       // A copy whose content was let go is withdrawn by a revoke or a delete, never sent with a placeholder of it.
       if (copy.shed && change.kind === 'rewrite') this.logLostCopy(key, copy, 'rewrite');
       else {
@@ -1112,12 +1213,12 @@ export class WebhookOutboxService implements OnModuleInit, OnModuleDestroy {
     }
     // An edit event is checked against its own row as a message's delivery is: closed once the message was taken back.
     if (!MESSAGE_DELIVERY_EVENTS.includes(event) && !MESSAGE_CHANGE_EVENTS.includes(event)) return undefined;
+    const read = { where: { webhookId, idempotencyKey }, select: { event: true, state: true, payload: true } };
+    // A retried delivery's row can be hours old and keep its media inline: on a reader thread first (see warmFind).
+    await warmFind(this.outbox, read);
     let row: Pick<WebhookOutboxEvent, 'event' | 'state' | 'payload'> | null;
     try {
-      row = await this.outbox.findOne({
-        where: { webhookId, idempotencyKey },
-        select: { event: true, state: true, payload: true },
-      });
+      row = await this.outbox.findOne(read);
     } catch (error) {
       if (error instanceof Error && error.name === 'SyntaxError') return undefined;
       throw error;
@@ -1127,9 +1228,33 @@ export class WebhookOutboxService implements OnModuleInit, OnModuleDestroy {
     return row.state && OPEN_STATES.includes(row.state) && row.payload ? row.payload : undefined;
   }
 
+  private qualifyTable(name: string): string {
+    const opts = this.outbox.manager?.connection?.options as { type?: string; schema?: string } | undefined;
+    const pgSchema = opts?.type === 'postgres' ? opts.schema : undefined;
+    return pgSchema ? `"${pgSchema.replace(/"/g, '""')}"."${name}"` : `"${name}"`;
+  }
+
+  /** Whether an outbox row is still in an open (unsettled) state. */
+  async isOpen(id: string): Promise<boolean> {
+    if (typeof this.outbox.existsBy === 'function') {
+      return this.outbox.existsBy({ id, state: In(OPEN_STATES) });
+    }
+    const row = await this.outbox.findOne({ where: { id }, select: { state: true } });
+    return Boolean(row?.state && OPEN_STATES.includes(row.state));
+  }
+
+  /** Whether an outbox row has already settled as 'dispatched'. */
+  async isDispatched(id: string): Promise<boolean> {
+    if (typeof this.outbox.existsBy === 'function') {
+      return this.outbox.existsBy({ id, state: 'dispatched' });
+    }
+    const row = await this.outbox.findOne({ where: { id }, select: { state: true } });
+    return row?.state === 'dispatched';
+  }
+
   /**
-   * Retire replay data after successful delivery, cancellation or durable failure handoff: the row under the key, and
-   * the copy kept for the delivery of `event`.
+   * Retire replay data after successful delivery, cancellation or durable failure handoff: the row under the key and
+   * event, and the copy kept for the delivery of `event`.
    */
   async close(
     webhookId: string,
@@ -1137,19 +1262,45 @@ export class WebhookOutboxService implements OnModuleInit, OnModuleDestroy {
     state: Exclude<WebhookOutboxState, 'pending' | 'queued'>,
     event: string,
   ): Promise<void> {
+    await this.closeIfOpen(webhookId, idempotencyKey, state, event);
+  }
+
+  /**
+   * Like {@link close}, returning whether a row was updated. When transitioning to 'failed', only
+   * open rows are updated so a concurrent delivery that already marked the row 'dispatched' is
+   * never overwritten with 'failed'.
+   */
+  async closeIfOpen(
+    webhookId: string,
+    idempotencyKey: string,
+    state: Exclude<WebhookOutboxState, 'pending' | 'queued'>,
+    event: string,
+  ): Promise<boolean> {
     this.forgetUnwritten(webhookId, idempotencyKey, event);
     try {
-      await this.outbox.update({ webhookId, idempotencyKey }, { state, payload: null, lastAttemptAt: new Date() });
+      const where =
+        state === 'failed'
+          ? { webhookId, idempotencyKey, event, state: In(OPEN_STATES) }
+          : { webhookId, idempotencyKey, event };
+      const result = await this.outbox.update(where, { state, payload: null, lastAttemptAt: new Date() });
+      return result?.affected !== 0;
     } catch (error) {
       this.logger.warn(`Could not close outbound delivery record: ${String(error)}`);
+      return false;
     }
   }
 
   /** Keep the queue's replay copy until the worker has settled the delivery. */
-  async markQueued(webhookId: string, idempotencyKey: string, deliveryId: string): Promise<void> {
+  async markQueued(webhookId: string, idempotencyKey: string, deliveryId: string, event?: string): Promise<void> {
     try {
       await this.outbox.update(
-        { webhookId, idempotencyKey, state: In(['pending', 'queued']), payload: Not(IsNull()) },
+        {
+          webhookId,
+          idempotencyKey,
+          ...(event !== undefined ? { event } : {}),
+          state: In(['pending', 'queued']),
+          payload: Not(IsNull()),
+        },
         { state: 'queued', deliveryId, lastAttemptAt: new Date() },
       );
     } catch (error) {
@@ -1158,10 +1309,17 @@ export class WebhookOutboxService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Revert a pre-enqueue 'queued' mark back to 'pending' when queue.add rejects, keeping deliveryId intact. */
-  async markPending(webhookId: string, idempotencyKey: string, deliveryId: string): Promise<void> {
+  async markPending(webhookId: string, idempotencyKey: string, deliveryId: string, event?: string): Promise<void> {
     try {
       await this.outbox.update(
-        { webhookId, idempotencyKey, state: 'queued', deliveryId, payload: Not(IsNull()) },
+        {
+          webhookId,
+          idempotencyKey,
+          ...(event !== undefined ? { event } : {}),
+          state: 'queued',
+          deliveryId,
+          payload: Not(IsNull()),
+        },
         { state: 'pending' },
       );
     } catch (error) {
@@ -1178,32 +1336,43 @@ export class WebhookOutboxService implements OnModuleInit, OnModuleDestroy {
    * receives the last id the page covered and how many ids it covered, so a caller's cursor passes the unreadable
    * rows too, and can tell a page that filled its batch from one that reached the end. A row whose payload cannot be
    * read stays out of the pages for {@link OUTBOX_UNREADABLE_RETRY_MS}, so it costs one read and one log line per wait
-   * and not one per pass.
+   * and not one per pass. `stopped` is read after the page is read ahead: once the caller has stopped, no page is read.
    */
   async findStale(
     olderThan: Date,
     limit: number,
     afterId?: string,
     onScanned?: (lastId: string, covered: number) => void,
+    stopped?: () => boolean,
   ): Promise<ReplayableDelivery[]> {
-    const pending = { state: In(['pending', 'queued']), payload: Not(IsNull()), createdAt: LessThan(olderThan) };
+    const dbType = String(this.outbox.manager?.connection?.options?.type ?? '');
+    const cooldownCutoff = dbType === 'postgres' ? olderThan : olderThan.toISOString();
+    const pending = {
+      state: In(['pending', 'queued']),
+      payload: Not(IsNull()),
+      createdAt: LessThan(olderThan),
+      // Skip rows already attempted within the cooldown window so parallel replicas do not burn maxAttempts together.
+      lastAttemptAt: Raw(alias => `(${alias} IS NULL OR ${alias} <= :cooldownCutoff)`, { cooldownCutoff }),
+    };
+    const outboxTable = this.qualifyTable('webhook_outbox_events');
     const stale = afterId
       ? {
           ...pending,
           // Compare in SQL so PostgreSQL's sub-millisecond timestamps are never rounded through Date.
           createdAt: And(
             LessThan(olderThan),
-            Raw(
-              alias =>
-                `(${alias}, "id") > (SELECT "createdAt", "id" FROM "webhook_outbox_events" WHERE "id" = :afterId)`,
-              { afterId },
-            ),
+            Raw(alias => `(${alias}, "id") > (SELECT "createdAt", "id" FROM ${outboxTable} WHERE "id" = :afterId)`, {
+              afterId,
+            }),
           ),
         }
       : pending;
     const unreadable = this.unreadableIds(Date.now());
     const where = unreadable.length ? { ...stale, id: Not(In(unreadable)) } : stale;
     const order = { createdAt: 'ASC', id: 'ASC' } as const;
+    // Stranded rows are old and keep their payloads: on a reader thread first (see warmFind), for the reads below.
+    await warmFind(this.outbox, { where, order, take: limit });
+    if (stopped?.()) return [];
     let rows: WebhookOutboxEvent[];
     try {
       rows = await this.outbox.find({ where, order, take: limit });
@@ -1272,20 +1441,20 @@ export class WebhookOutboxService implements OnModuleInit, OnModuleDestroy {
   /**
    * Count one replay attempt against the row's budget.
    *
-   * Returns false when the row is no longer pending: the sweep reads its batch once, so a delivery
-   * that settled after that read must not be replayed from the stale copy. A failed write returns
-   * true, keeping the replay best-effort like every other write here.
+   * Returns false when the row is no longer pending (settled after the batch read) and rethrows on
+   * database failure so the reconciler fails closed (no parallel redelivery on disconnected or
+   * read-only replicas), preserves its cursor, and enters post-outage recovery hold once healthy.
    */
   async countAttempt(id: string, attempts: number): Promise<boolean> {
     try {
       const result = await this.outbox.update(
-        { id, state: In(['pending', 'queued']) },
+        { id, state: In(['pending', 'queued']), attempts },
         { attempts: attempts + 1, lastAttemptAt: new Date() },
       );
       return (result.affected ?? 0) > 0;
     } catch (error) {
       this.logger.warn(`Could not count a replay attempt: ${String(error)}`);
-      return true;
+      throw error;
     }
   }
 }

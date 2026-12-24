@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { waitUntil } from '../../../test/helpers/wait-until';
 import { DataSource, FindOperator, In, Repository } from 'typeorm';
 import { LidMappingStoreService } from './lid-mapping-store.service';
 import { LidMapping } from './lid-mapping.entity';
@@ -893,6 +894,10 @@ describe('LidMappingStoreService — deterministic persisted lookups (authorizat
     expect(await store.phonesForLidsPersisted(['111'])).toEqual({ 111: '628999' });
     repo.find.mockRejectedValueOnce(new Error('no such table'));
     expect(await store.lidsForPhonesPersisted(['628999'])).toEqual({ 628999: ['111'] });
+    // The strict read says so instead: its caller deletes what the table does not hold.
+    repo.find.mockRejectedValueOnce(new Error('no such table'));
+    await expect(store.readPhonesForLids(['111'])).rejects.toThrow('no such table');
+    expect(await store.readPhonesForLids(['111', '444'])).toEqual({ 111: '628999', 444: null });
   });
 
   it('drops a cached lid that another node has re-mapped to a different phone', async () => {
@@ -1126,6 +1131,7 @@ describe('LidMappingStoreService: a negative result on the shared table', () => 
   };
 
   beforeEach(async () => {
+    schema = '';
     const entities = [LidMapping, Session];
     if (pg) {
       schema = `lid_store_${randomUUID().replace(/-/g, '')}`;
@@ -1147,9 +1153,17 @@ describe('LidMappingStoreService: a negative result on the shared table', () => 
   });
 
   afterEach(async () => {
-    await ds.destroy();
-    if (pg) await onServer(`DROP SCHEMA "${schema}" CASCADE`);
-    expect(warn).not.toHaveBeenCalled();
+    const activeSchema = schema;
+    schema = '';
+    try {
+      if (ds?.isInitialized) await ds.destroy();
+    } finally {
+      if (pg && activeSchema) await onServer(`DROP SCHEMA IF EXISTS "${activeSchema}" CASCADE`);
+    }
+    if (warn) {
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockClear();
+    }
   });
 
   it('records a negative for a lid with no row', async () => {
@@ -2996,7 +3010,8 @@ describe('LidMappingStoreService: a phone reported under a second lid', () => {
       const owedInFlight = owedChecks(store).size;
       land.forEach(write => write());
       await Promise.all(firsts);
-      await until(() => reports.length > 0);
+      // Ten thousand writes land first: on the wall clock that takes as long as the machine is busy.
+      await waitUntil(() => reports.length > 0);
 
       expect(owedInFlight).toBe(0);
       expect(reports).toEqual([expect.objectContaining({ phone: '628999', previousLid: '111', newLid: '222' })]);
@@ -3006,7 +3021,7 @@ describe('LidMappingStoreService: a phone reported under a second lid', () => {
       if (saved === undefined) delete process.env.LID_MAPPING_CACHE_MAX;
       else process.env.LID_MAPPING_CACHE_MAX = saved;
     }
-  });
+  }, 60_000);
 
   it('keeps at most its cap of owed checks and logs a drop at most once a minute, with a count', async () => {
     const { repo, store, warn } = await watched();
@@ -3264,6 +3279,7 @@ describe('LidMappingStoreService: second-lid checks on a real table', () => {
   };
 
   beforeEach(async () => {
+    schema = '';
     const entities = [LidMapping, Session];
     if (pg) {
       schema = `lid_second_${randomUUID().replace(/-/g, '')}`;
@@ -3277,10 +3293,15 @@ describe('LidMappingStoreService: second-lid checks on a real table', () => {
   });
 
   afterEach(async () => {
-    await ds.destroy();
-    if (pg) await onServer(`DROP SCHEMA "${schema}" CASCADE`);
-    if (saved === undefined) delete process.env.LID_MAPPING_CACHE_MAX;
-    else process.env.LID_MAPPING_CACHE_MAX = saved;
+    const activeSchema = schema;
+    schema = '';
+    try {
+      if (ds?.isInitialized) await ds.destroy();
+    } finally {
+      if (pg && activeSchema) await onServer(`DROP SCHEMA IF EXISTS "${activeSchema}" CASCADE`);
+      if (saved === undefined) delete process.env.LID_MAPPING_CACHE_MAX;
+      else process.env.LID_MAPPING_CACHE_MAX = saved;
+    }
   });
 
   async function storeOn(cap?: number) {
@@ -3447,6 +3468,7 @@ describe('LidMappingStoreService: the table statements of one lid run in the ord
     jest.spyOn((on as unknown as { logger: { warn: () => void } }).logger, 'warn').mockImplementation(() => undefined);
 
   beforeEach(async () => {
+    schema = '';
     const entities = [LidMapping, Session];
     if (pg) {
       schema = `lid_order_${randomUUID().replace(/-/g, '')}`;
@@ -3467,8 +3489,13 @@ describe('LidMappingStoreService: the table statements of one lid run in the ord
   });
 
   afterEach(async () => {
-    await ds.destroy();
-    if (pg) await onServer(`DROP SCHEMA "${schema}" CASCADE`);
+    const activeSchema = schema;
+    schema = '';
+    try {
+      if (ds?.isInitialized) await ds.destroy();
+    } finally {
+      if (pg && activeSchema) await onServer(`DROP SCHEMA IF EXISTS "${activeSchema}" CASCADE`);
+    }
   });
 
   type Held = 'query' | 'upsert' | 'update';
@@ -3776,6 +3803,7 @@ describe('LidMappingStoreService: a lid whose table write is still under way', (
   };
 
   beforeEach(async () => {
+    schema = '';
     // A mirror of two lids: the lids reported after one push it out.
     process.env.LID_MAPPING_CACHE_MAX = '2';
     const entities = [LidMapping, Session];
@@ -3800,12 +3828,20 @@ describe('LidMappingStoreService: a lid whose table write is still under way', (
   });
 
   afterEach(async () => {
-    store.onModuleDestroy();
-    await ds.destroy();
-    if (pg) await onServer(`DROP SCHEMA "${schema}" CASCADE`);
-    if (savedCap === undefined) delete process.env.LID_MAPPING_CACHE_MAX;
-    else process.env.LID_MAPPING_CACHE_MAX = savedCap;
-    expect(warn).not.toHaveBeenCalled();
+    const activeSchema = schema;
+    schema = '';
+    try {
+      store?.onModuleDestroy();
+      if (ds?.isInitialized) await ds.destroy();
+    } finally {
+      if (pg && activeSchema) await onServer(`DROP SCHEMA IF EXISTS "${activeSchema}" CASCADE`);
+      if (savedCap === undefined) delete process.env.LID_MAPPING_CACHE_MAX;
+      else process.env.LID_MAPPING_CACHE_MAX = savedCap;
+    }
+    if (warn) {
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockClear();
+    }
   });
 
   /** Holds the next call of a repository method until `release` is called; `reached` settles on entry. */
@@ -5221,6 +5257,7 @@ describe('LidMappingStoreService: the readers agree with the table once overlapp
   };
 
   beforeAll(async () => {
+    schema = '';
     const entities = [LidMapping, Session];
     if (pg) {
       schema = `lid_readers_${randomUUID().replace(/-/g, '')}`;
@@ -5239,8 +5276,13 @@ describe('LidMappingStoreService: the readers agree with the table once overlapp
   });
 
   afterAll(async () => {
-    await ds.destroy();
-    if (pg) await onServer(`DROP SCHEMA "${schema}" CASCADE`);
+    const activeSchema = schema;
+    schema = '';
+    try {
+      if (ds?.isInitialized) await ds.destroy();
+    } finally {
+      if (pg && activeSchema) await onServer(`DROP SCHEMA IF EXISTS "${activeSchema}" CASCADE`);
+    }
   });
 
   // A generator with a seed, so a trial that fails can be run again.
@@ -5424,51 +5466,73 @@ describe('LidMappingStoreService onMappingLearned notifications', () => {
       const admin = await new DataSource(server).initialize();
       await admin.query(sql).finally(() => admin.destroy());
     };
-    if (pg) await onServer(`CREATE SCHEMA "${schema}"`);
-    const ds = await new DataSource(
-      pg
-        ? {
-            ...server,
-            schema,
-            extra: { options: `-c search_path=${schema},public` },
-            entities: [Session, LidMapping],
-            synchronize: true,
-          }
-        : {
-            type: 'better-sqlite3',
-            database: ':memory:',
-            entities: [Session, LidMapping],
-            synchronize: true,
-          },
-    ).initialize();
-    const repo = ds.getRepository(LidMapping);
-    const store = new LidMappingStoreService(repo);
-    const learned: Array<{ lid: string; phone: string }> = [];
-    const unsubscribe = store.onMappingLearned(mapping => {
-      learned.push(mapping);
-    });
+    let ds: DataSource | undefined;
+    let store: LidMappingStoreService | undefined;
+    let activeSchema = '';
 
     try {
+      if (pg) {
+        activeSchema = schema;
+        await onServer(`CREATE SCHEMA "${activeSchema}"`);
+      }
+      ds = await new DataSource(
+        pg
+          ? {
+              ...server,
+              schema: activeSchema,
+              extra: { options: `-c search_path=${activeSchema},public` },
+              entities: [Session, LidMapping],
+              synchronize: true,
+            }
+          : {
+              type: 'better-sqlite3',
+              database: ':memory:',
+              entities: [Session, LidMapping],
+              synchronize: true,
+            },
+      ).initialize();
+      const repo = ds.getRepository(LidMapping);
+      store = new LidMappingStoreService(repo);
+      const learned: Array<{ lid: string; phone: string }> = [];
+      const unsubscribe = store.onMappingLearned(mapping => {
+        learned.push(mapping);
+      });
+
       await expect(store.remember('123456', '628111000111', 's1')).resolves.toBe(true);
       expect(learned).toEqual([{ lid: '123456', phone: '628111000111' }]);
 
+      // Repeated remember() of the same reported mapping from the same session does not re-fire notifications.
+      await expect(store.remember('123456', '628111000111', 's1')).resolves.toBe(true);
+      expect(learned).toHaveLength(1);
+
+      // If a peer mutated the DB row behind this node's cache, reconciling it back DOES fire a notification.
+      await repo.update({ lid: '123456' }, { phone: '628999999999' });
+      await expect(store.remember('123456', '628111000111', 's1')).resolves.toBe(true);
+      expect(learned).toEqual([
+        { lid: '123456', phone: '628111000111' },
+        { lid: '123456', phone: '628111000111' },
+      ]);
+
       // Persisting null does not fire mapping-learned notifications.
       await expect(store.remember('123456', null, 's1')).resolves.toBe(true);
-      expect(learned).toHaveLength(1);
+      expect(learned).toHaveLength(2);
 
       // Failed DB persistence does not fire mapping-learned notifications.
       jest.spyOn(repo, 'upsert').mockRejectedValueOnce(new Error('write failed'));
       await expect(store.remember('789012', '628222000222', 's1')).resolves.toBe(false);
-      expect(learned).toHaveLength(1);
+      expect(learned).toHaveLength(2);
 
       // Unsubscribed listener receives no further notifications.
       unsubscribe();
       await expect(store.remember('789012', '628222000222', 's1')).resolves.toBe(true);
-      expect(learned).toHaveLength(1);
+      expect(learned).toHaveLength(2);
     } finally {
-      store.onModuleDestroy();
-      await ds.destroy();
-      if (pg) await onServer(`DROP SCHEMA "${schema}" CASCADE`);
+      store?.onModuleDestroy();
+      try {
+        if (ds?.isInitialized) await ds.destroy();
+      } finally {
+        if (pg && activeSchema) await onServer(`DROP SCHEMA IF EXISTS "${activeSchema}" CASCADE`);
+      }
     }
   });
 });
@@ -5571,6 +5635,33 @@ describe('LidMappingStoreService concurrency and releaseSession guards', () => {
     expect(store.getCached('rel-lid')).toBe('628111999000');
     const inner = store as unknown as { failedWrites: Set<string> };
     expect(inner.failedWrites.has('rel-lid')).toBe(false);
+    store.onModuleDestroy();
+  });
+
+  it('schema-qualifies sessions table in clear() under a custom PostgreSQL schema', async () => {
+    const qb = {
+      insert: jest.fn().mockReturnThis(),
+      values: jest.fn().mockReturnThis(),
+      orIgnore: jest.fn().mockReturnThis(),
+      execute: jest.fn().mockResolvedValue({}),
+    };
+    const update = jest.fn().mockResolvedValue({ affected: 1 });
+    const repo = {
+      ...makeFakeRepo([]),
+      createQueryBuilder: jest.fn(() => qb),
+      update,
+      manager: {
+        connection: { options: { type: 'postgres', schema: 'tenant_data' } },
+      },
+    };
+    const store = new LidMappingStoreService(repo as unknown as Repository<LidMapping>);
+    await store.remember('lid-schema-test', null, 'sess-1');
+
+    expect(update).toHaveBeenCalledTimes(1);
+    const [where] = update.mock.calls[0] as [Array<{ sessionId?: { getSql?: (alias: string) => string } }>];
+    expect(where.some(clause => clause.sessionId?.getSql?.('"sessionId"').includes('"tenant_data"."sessions"'))).toBe(
+      true,
+    );
     store.onModuleDestroy();
   });
 });

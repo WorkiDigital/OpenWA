@@ -45,6 +45,7 @@
  */
 import { Request, Response, NextFunction } from 'express';
 import { resolveBodyLimit } from './bootstrap-security';
+import { resolvePositiveIntEnv } from '../common/utils/env-int';
 import { limiterKeyForIp, resolveClientIp } from '../common/utils/ip';
 import { markDroppedResponse } from '../common/middleware/request-metrics.middleware';
 import { createLogger } from '../common/services/logger.service';
@@ -130,11 +131,8 @@ export function parseBodyLimitBytes(limit: string): number {
  * BODY_SIZE_LIMIT so tuning the per-request cap keeps the aggregate proportional.
  */
 export function resolveInflightBodyBudgetBytes(budgetEnv?: string, bodyLimitEnv?: string): number {
-  const raw = budgetEnv?.trim();
-  if (raw) {
-    const explicit = Number(raw);
-    if (Number.isInteger(explicit) && explicit > 0) return explicit;
-  }
+  const explicit = resolvePositiveIntEnv(budgetEnv, 0);
+  if (explicit > 0) return explicit;
   return DEFAULT_BUDGET_MULTIPLIER * parseBodyLimitBytes(resolveBodyLimit(bodyLimitEnv));
 }
 
@@ -336,6 +334,21 @@ export function createInflightBodyBudget(budgetBytes: number, options?: Inflight
       return;
     }
 
+    // Refuse uncompressed bodies with a Content-Length above Number.MAX_SAFE_INTEGER (which llhttp
+    // accepts as uint64 while parseDeclaredLength returns undefined) or any present Content-Length
+    // without Transfer-Encoding that is not a canonical non-negative safe decimal integer (such as
+    // negative, fractional, empty/whitespace, non-numeric, or hex/exponent/signed strings).
+    const rawContentLength = req.headers['content-length'];
+    const parsedRawLength = rawContentLength !== undefined ? Number(rawContentLength.trim()) : NaN;
+    const oversizeDeclared = !Number.isNaN(parsedRawLength) && parsedRawLength > Number.MAX_SAFE_INTEGER;
+    if (
+      oversizeDeclared ||
+      (rawContentLength !== undefined && req.headers['transfer-encoding'] === undefined && declared === undefined)
+    ) {
+      rejectTooLarge(req, res);
+      return;
+    }
+
     // Nothing to reserve, so nothing to refuse, track or reap. This must stay BELOW the encoding
     // guard: a compressed body with a zero or unusable Content-Length reserves 0 yet still gets 415.
     if (reserved === 0) {
@@ -527,9 +540,11 @@ export function createInflightBodyBudget(budgetBytes: number, options?: Inflight
   };
 }
 
-/** A well-formed Content-Length, or undefined when absent/unusable (then reserve one slot if chunk-encoded). */
+/** A well-formed canonical decimal Content-Length, or undefined when absent/unusable. */
 function parseDeclaredLength(raw: string | undefined): number | undefined {
   if (raw === undefined) return undefined;
-  const n = Number(raw.trim());
-  return Number.isSafeInteger(n) && n >= 0 ? n : undefined;
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return undefined;
+  const n = Number(trimmed);
+  return Number.isSafeInteger(n) ? n : undefined;
 }

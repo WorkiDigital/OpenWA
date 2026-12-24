@@ -2,12 +2,14 @@ import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, LessThan, Repository } from 'typeorm';
 import { Message } from './entities/message.entity';
-import { BatchStatus, MessageBatch } from './entities/message-batch.entity';
+import { MessageBatch, TERMINAL_BATCH_STATUSES } from './entities/message-batch.entity';
 import { createLogger } from '../../common/services/logger.service';
+import { SHUTDOWN_MAINTENANCE_WAIT_MS } from '../../common/services/shutdown-budget';
 import { PRUNE_BATCH_SIZE, pruneInBatches } from '../../common/utils/batched-prune';
-import { resolveNonNegativeIntEnv } from '../../config/configuration';
+import { MAX_RETENTION_DAYS, resolveNonNegativeIntEnv } from '../../config/configuration';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+export const DAILY_MESSAGE_RETENTION_JITTER_MS = 60 * 60 * 1000;
 
 /**
  * Rows removed per run and table: 200 statements of PRUNE_BATCH_SIZE rows. The statements are short and give up
@@ -22,15 +24,12 @@ const MAX_ROWS_PER_RUN = 200 * PRUNE_BATCH_SIZE;
  */
 const CAPPED_RUN_FOLLOW_UP_MS = 60_000;
 
-/** Batches in these states are finished; pending and processing ones are never pruned. */
-const TERMINAL_BATCH_STATUSES = [BatchStatus.COMPLETED, BatchStatus.CANCELLED, BatchStatus.FAILED];
-
 /**
  * The longest window, about a century. A cutoff far enough back is bound on SQLite as a truncated
  * 4-digit year that sorts after today and matches every row, so a larger value must not reach a query.
  * env.validation.ts rejects it at boot.
  */
-export const MAX_MESSAGE_RETENTION_DAYS = 36500;
+export const MAX_MESSAGE_RETENTION_DAYS = MAX_RETENTION_DAYS;
 
 /**
  * MESSAGE_RETENTION_DAYS: stored messages (and finished bulk batches) older than this many days are
@@ -102,7 +101,8 @@ export class MessageRetentionService implements OnModuleInit, OnModuleDestroy {
         );
     };
     run();
-    this.timer = setInterval(run, DAY_MS);
+    const jitterMs = Math.floor(Math.random() * DAILY_MESSAGE_RETENTION_JITTER_MS);
+    this.timer = setInterval(run, DAY_MS + jitterMs);
     this.timer.unref?.();
   }
 
@@ -110,7 +110,19 @@ export class MessageRetentionService implements OnModuleInit, OnModuleDestroy {
     this.stopped = true;
     if (this.timer) clearInterval(this.timer);
     clearTimeout(this.followUp);
-    await this.inFlight?.catch(() => undefined);
+    if (!this.inFlight) return;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([
+        this.inFlight.catch(() => undefined),
+        new Promise<void>(resolve => {
+          timer = setTimeout(resolve, SHUTDOWN_MAINTENANCE_WAIT_MS);
+          timer.unref?.();
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /** One bounded pass. Overlap-guarded, and a no-op while retention is off or stopped. */
@@ -125,6 +137,7 @@ export class MessageRetentionService implements OnModuleInit, OnModuleDestroy {
         repository: this.messages,
         where: { createdAt: LessThan(cutoff) },
         order: { createdAt: 'ASC' },
+        payload: 'metadata',
         maxRows: MAX_ROWS_PER_RUN,
         stopped: () => this.stopped,
       });
@@ -132,6 +145,7 @@ export class MessageRetentionService implements OnModuleInit, OnModuleDestroy {
       const batches = await pruneInBatches({
         repository: this.batches,
         where: { status: In(TERMINAL_BATCH_STATUSES), createdAt: LessThan(cutoff) },
+        payload: 'messages',
         maxRows: MAX_ROWS_PER_RUN,
         stopped: () => this.stopped,
       });

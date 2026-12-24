@@ -44,6 +44,7 @@ function fixture() {
       return engine;
     }),
     purgeSessionData: jest.fn().mockResolvedValue(undefined),
+    hasAuthCredentials: jest.fn().mockReturnValue(true),
   };
   const errors = new SessionErrorStore();
   const restrictions = { attachTo: <T>(value: T): T => value, clear: jest.fn(), clearIfDisprovedByReady: jest.fn() };
@@ -59,7 +60,7 @@ function fixture() {
     factory as never,
     registry,
     { clear: jest.fn() } as never,
-    {} as never,
+    { drainInboundCommits: jest.fn().mockResolvedValue(true) } as never,
     errors,
     restrictions as never,
     { clear: jest.fn(), getOwnIntent: jest.fn() } as never,

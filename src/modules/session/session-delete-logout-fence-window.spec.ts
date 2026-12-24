@@ -42,6 +42,7 @@ function fixture() {
   };
   const manager = {
     delete: jest.fn().mockResolvedValue({ affected: 0 }),
+    update: jest.fn(),
     remove: jest.fn(() => {
       rowPresent = false;
       return Promise.resolve(stored);
@@ -76,6 +77,7 @@ function fixture() {
   const factory = {
     create: jest.fn(() => engine),
     purgeSessionData: jest.fn().mockResolvedValue(undefined),
+    hasAuthCredentials: jest.fn().mockReturnValue(true),
   };
 
   const errorStore = {

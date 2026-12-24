@@ -51,6 +51,7 @@ export class ProfileController {
   @ApiBody({ type: SetProfileStatusDto })
   @ApiResponse({ status: 200, description: 'Profile status updated', type: ProfileAckResponseDto })
   @ApiResponse({ status: 400, description: 'Session is not started' })
+  @ApiResponse({ status: 403, description: 'On Baileys, WhatsApp refused the new text.' })
   @ApiResponse({
     status: 501,
     description:
@@ -84,9 +85,7 @@ export class ProfileController {
   })
   @ApiResponse({
     status: 403,
-    description:
-      'The whatsapp-web.js engine refused the picture change. The Baileys engine has no acceptance ' +
-      'signal and answers 200 for an upload WhatsApp declined.',
+    description: 'WhatsApp refused the picture change.',
   })
   @ApiResponse({ status: 413, description: MEDIA_TOO_LARGE_413 })
   @ApiResponse({
@@ -119,9 +118,7 @@ export class ProfileController {
   @ApiResponse({ status: 400, description: 'Session is not started' })
   @ApiResponse({
     status: 403,
-    description:
-      'The whatsapp-web.js engine refused the picture removal. The Baileys engine has no acceptance ' +
-      'signal and answers 200 for a removal WhatsApp declined.',
+    description: 'WhatsApp refused the picture removal.',
   })
   @ApiResponse({
     status: 503,

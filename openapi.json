@@ -6,22 +6,6 @@
         "operationId": "AuditController_findAll",
         "parameters": [
           {
-            "name": "sessionId",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "apiKeyId",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "name": "limit",
             "required": false,
             "in": "query",
@@ -35,6 +19,22 @@
             "in": "query",
             "schema": {
               "type": "integer"
+            }
+          },
+          {
+            "name": "apiKeyId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sessionId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -126,7 +126,7 @@
             }
           },
           "400": {
-            "description": "action or severity is repeated or not one of the listed values",
+            "description": "A query filter is malformed, repeated, or not one of the listed values",
             "content": {
               "application/json": {
                 "schema": {
@@ -188,7 +188,7 @@
             }
           },
           "400": {
-            "description": "Validation failed, or the body carries a field the DTO does not declare.",
+            "description": "Validation failed, the body carries a field the DTO does not declare, or it names no allowedIps while the calling key, which blocks capabilities, holds an IP list longer than a key may hold.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1017,8 +1017,18 @@
               }
             }
           },
+          "421": {
+            "description": "This node does not hold the session's stored credentials; sent by a node to a peer during paired-node routing, and seen by a client only while an older node relays it during an upgrade; retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "503": {
-            "description": "The session could not be read, checked, claimed or recorded for the delete because the database did not answer (nothing is deleted; a delete whose record the database did not confirm may have been recorded, and repeating it is safe), or, on SQLite, another database transaction stayed open for 10 s before a delete transaction (no further rows are removed). Retry the delete.",
+            "description": "The session could not be read, checked, claimed or recorded for the delete because the database did not answer (nothing is deleted; a delete whose record the database did not confirm may have been recorded, and repeating it is safe), or, on SQLite, another database transaction stayed open for 10 s before a delete transaction (no further rows are removed), or, on PostgreSQL, a restore is replacing the database (nothing is torn down or removed), or the node holding this session's stored credentials could not be reached or verified (nothing is deleted). Retry the delete.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1362,6 +1372,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "relink",
+            "required": false,
+            "in": "query",
+            "description": "Set true to start fresh QR pairing on this node when stored credentials belong to another node and are unavailable locally.",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -1376,7 +1395,7 @@
             }
           },
           "400": {
-            "description": "Session already started or already starting, or this node is at its MAX_CONCURRENT_SESSIONS cap (`Maximum concurrent sessions reached (N)`), answered only after the 404 and the 409 for a session running on another node; a start refused at the cap launches nothing and leaves a stop in place.",
+            "description": "Session already started or already starting, invalid `relink` query value, or this node is at its MAX_CONCURRENT_SESSIONS cap (`Maximum concurrent sessions reached (N)`), answered only after the 404 and the 409 for a session running on another node; a start refused at the cap launches nothing and leaves a stop in place.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1416,7 +1435,17 @@
             }
           },
           "409": {
-            "description": "A credential teardown for the same session name is still in flight (e.g. a prior logout that owns destructive cleanup). Retryable — the body carries `code: SESSION_NAME_TEARDOWN_PENDING`; wait for it to settle and retry. No destructive side effect runs before this refusal. Also returned when another node currently holds this session's engine: only the owner may start it, and the claim is refused before any engine is launched, so no second connection to the account is opened. Also returned, with no `code`, when a stop, a logout or force-kill that found a running engine, or a data import (`stopOrphans`) of this session began or finished while the start was waiting, or a delete of it was still running: the start yields and launches nothing. After a stop or force-kill, a new POST /start clears it and starts the session; after a delete, or an import that removed the session, the retry answers 404.",
+            "description": "A credential teardown for the same session name is still in flight (e.g. a prior logout that owns destructive cleanup). Retryable — the body carries `code: SESSION_NAME_TEARDOWN_PENDING`; wait for it to settle and retry. No destructive side effect runs before this refusal. Also returned when another node currently holds this session's engine: only the owner may start it, and the claim is refused before any engine is launched, so no second connection to the account is opened. Also returned with `code: SESSION_CREDENTIALS_ON_OTHER_NODE` only on a node with `NODE_URL` set when this session's stored credentials are absent locally and not owned by this node (paired on another node or not yet recorded on a pairing node) and `relink=true` was not passed, or with `code: SESSION_CREDENTIALS_SUPERSEDED` when local credentials differ from the set recorded at the session's last `READY` on another node. Also returned, with no `code`, when a stop, a logout or force-kill that found a running engine, or a data import (`stopOrphans`) of this session began or finished while the start was waiting, or a delete of it was still running: the start yields and launches nothing. After a stop or force-kill, a new POST /start clears it and starts the session; after a delete, or an import that removed the session, the retry answers 404.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "This node does not hold the session's stored credentials; sent by a node to a peer during paired-node routing, and seen by a client only while an older node relays it during an upgrade; retry.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1426,7 +1455,7 @@
             }
           },
           "503": {
-            "description": "The gateway is shutting down, the session could not be checked (the database could not serve the read) or claimed for this node (nothing was launched), or the engine's browser or socket connection died during launch and the one automatic retry failed too (no engine is left running); the start can be retried.",
+            "description": "The gateway is shutting down, the session could not be checked (the database could not serve the read) or claimed for this node, or, on PostgreSQL, a restore is running where the start would take over the session from a lapsed node (nothing was launched), or when `SESSION_PROXY_SECRET` is set and the paired node answered without a valid membership proof (nothing was launched), or the engine's browser or socket connection died during launch and the one automatic retry failed too (no engine is left running); the start can be retried.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1538,7 +1567,7 @@
             }
           },
           "503": {
-            "description": "The database did not answer the read of the session, the check of whether another node holds it or the write that records the stop, so nothing was stopped. A stop whose record the database did not confirm may have been recorded, and repeating it is safe. Retry the stop.",
+            "description": "The database did not answer the read of the session, the check of whether another node holds it or the write that records the stop, or, on PostgreSQL, a restore is running where the stop would take over the session from a lapsed node, so nothing was stopped. A stop whose record the database did not confirm may have been recorded, and repeating it is safe. Retry the stop.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2061,6 +2090,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional. Makes the send safe to retry: within 24 hours, a retry with the same key and body replays the first response (marked `Idempotent-Replayed: true`) instead of sending again. 1-255 visible ASCII characters, unique per session and API key. While the first request runs a retry gets 409 `IDEMPOTENCY_KEY_IN_PROGRESS`; after a failure that may have sent the message it gets 409 `IDEMPOTENCY_OUTCOME_UNKNOWN`. A 4xx or 501 refusal, or a 503 the database answered, before the engine call frees the key. Errors from an engine send keep it taken whatever their HTTP status, including 409, unless the engine proves that nothing was sent: a transport failure or a not-ready 409 before the message was handed over (the session not ready, WhatsApp Web reloading its page, or a Baileys connection replaced or stopped meanwhile), a WhatsApp rate limit, media it could not fetch, a sticker it could not read or convert (on whatsapp-web.js, one that is neither an image nor a video, or a video its host could not convert), a quoted, replied-to or forwarded message it does not hold (on Baileys, or holds under another chat), a send the engine cannot make (a 501), or, on Baileys, a preview image it could not read, a media upload that WhatsApp's media host refused, or a recipient WhatsApp reports as not registered.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -2085,7 +2123,7 @@
             }
           },
           "400": {
-            "description": "A participant does not name an individual. Pass a phone number, `<phone>@c.us` or `<lid>@lid`; a group id or free text is rejected. With send pacing on, also answered (without `retryAfterSeconds`) when the request names more new contacts than the whole day's cold-reachout allowance; split it into smaller batches.",
+            "description": "A participant does not name an individual. Pass a phone number with its country code, `<phone>@c.us` or `<lid>@lid`; a group id, free text, or a number starting with 0 or 10 or holding more than 20 digits is rejected. With send pacing on, also answered (without `retryAfterSeconds`) when the request names more new contacts than the whole day's cold-reachout allowance; split it into smaller batches.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2124,8 +2162,18 @@
               }
             }
           },
+          "422": {
+            "description": "`IDEMPOTENCY_KEY_REUSED`: the Idempotency-Key was already used with a different route or body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "501": {
-            "description": "Not supported by the active engine: whatsapp-web.js reaches a WhatsApp Web internal that no longer exists, so group creation is Baileys-only.",
+            "description": "On whatsapp-web.js, answered when the WhatsApp Web build the session runs has no job to create a group with. Nothing was asked of WhatsApp.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2135,7 +2183,7 @@
             }
           },
           "503": {
-            "description": "WhatsApp rate-limited the create (code 429); nothing was created, so retrying after a pause is safe. A timed-out create is not answered 503, because the group may have been created.",
+            "description": "WhatsApp rate-limited the create (code 429); nothing was created, so retrying after a pause is safe. A timed-out create is not answered 503, because the group may have been created. On whatsapp-web.js, also when the page's New group bundle fails to load or stays pending for ten seconds: nothing was asked of WhatsApp, so retry after a pause.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3849,15 +3897,6 @@
         "operationId": "WebhooksListController_deliveryFailures",
         "parameters": [
           {
-            "name": "sessionId",
-            "required": false,
-            "in": "query",
-            "description": "Filter to a single session",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "name": "limit",
             "required": false,
             "in": "query",
@@ -3873,6 +3912,15 @@
             "description": "Number of records to skip (for paging)",
             "schema": {
               "type": "integer"
+            }
+          },
+          {
+            "name": "sessionId",
+            "required": false,
+            "in": "query",
+            "description": "Filter to a single session",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -3963,7 +4011,17 @@
             }
           },
           "403": {
-            "description": "The API key's role, session or chat scope, capability blocklist, or IP allow-list does not allow this operation",
+            "description": "Key role is below ADMIN, or the requested sessionId is outside the key's allowedSessions. Also returned when the API key's role, session or chat scope, capability blocklist, or IP allow-list does not allow this operation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Webhook redrive queue is saturated; retry after active batches drain",
             "content": {
               "application/json": {
                 "schema": {
@@ -4414,24 +4472,6 @@
             }
           },
           {
-            "name": "chatId",
-            "required": false,
-            "in": "query",
-            "description": "Filter by chat ID. Required for an API key restricted to selected chats.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "from",
-            "required": false,
-            "in": "query",
-            "description": "Filter by sender. A phone also matches group messages via the author field and any lid that resolves to it.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "name": "limit",
             "required": false,
             "in": "query",
@@ -4447,15 +4487,6 @@
             "description": "Offset for pagination",
             "schema": {
               "type": "integer"
-            }
-          },
-          {
-            "name": "after",
-            "required": false,
-            "in": "query",
-            "description": "Keyset cursor: the id of the last message of the previous page. Anchors the window to a row rather than a count, so a message arriving mid-walk cannot shift it. Takes precedence over offset.",
-            "schema": {
-              "type": "string"
             }
           },
           {
@@ -4515,6 +4546,33 @@
             "required": false,
             "in": "query",
             "description": "Exact stored message type token, e.g. text, image, voice.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "description": "Keyset cursor: the id of the last message of the previous page. Anchors the window to a row rather than a count, so a message arriving mid-walk cannot shift it. Takes precedence over offset.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "Filter by sender. A phone also matches group messages via the author field and any lid that resolves to it.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "chatId",
+            "required": false,
+            "in": "query",
+            "description": "Filter by chat ID. Required for an API key restricted to selected chats.",
             "schema": {
               "type": "string"
             }
@@ -4593,7 +4651,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
-            "description": "Optional. Makes the send safe to retry: within 24 hours, a retry with the same key and body replays the first response (marked `Idempotent-Replayed: true`) instead of sending again. 1-255 visible ASCII characters, unique per session. While the first request runs a retry gets 409 `IDEMPOTENCY_KEY_IN_PROGRESS`; after a failure that may have sent the message it gets 409 `IDEMPOTENCY_OUTCOME_UNKNOWN`. A 4xx or 501 refusal, or a 503 the database answered, before the engine call frees the key. Errors from an engine send keep it taken whatever their HTTP status, including 409, unless the engine proves that nothing was sent: a transport failure or a not-ready 409 before the message was handed over (the session not ready, WhatsApp Web reloading its page, or a Baileys connection replaced or stopped meanwhile), a WhatsApp rate limit, media it could not fetch, a sticker it could not read or convert (on whatsapp-web.js, one that is neither an image nor a video, or a video its host could not convert), a quoted, replied-to or forwarded message it does not hold (on Baileys, or holds under another chat), a send the engine cannot make (a 501), or, on Baileys, a preview image it could not read, a media upload that WhatsApp's media host refused, or a recipient WhatsApp reports as not registered.",
+            "description": "Optional. Makes the send safe to retry: within 24 hours, a retry with the same key and body replays the first response (marked `Idempotent-Replayed: true`) instead of sending again. 1-255 visible ASCII characters, unique per session and API key. While the first request runs a retry gets 409 `IDEMPOTENCY_KEY_IN_PROGRESS`; after a failure that may have sent the message it gets 409 `IDEMPOTENCY_OUTCOME_UNKNOWN`. A 4xx or 501 refusal, or a 503 the database answered, before the engine call frees the key. Errors from an engine send keep it taken whatever their HTTP status, including 409, unless the engine proves that nothing was sent: a transport failure or a not-ready 409 before the message was handed over (the session not ready, WhatsApp Web reloading its page, or a Baileys connection replaced or stopped meanwhile), a WhatsApp rate limit, media it could not fetch, a sticker it could not read or convert (on whatsapp-web.js, one that is neither an image nor a video, or a video its host could not convert), a quoted, replied-to or forwarded message it does not hold (on Baileys, or holds under another chat), a send the engine cannot make (a 501), or, on Baileys, a preview image it could not read, a media upload that WhatsApp's media host refused, or a recipient WhatsApp reports as not registered.",
             "required": false,
             "schema": {
               "type": "string"
@@ -4753,7 +4811,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
-            "description": "Optional. Makes the send safe to retry: within 24 hours, a retry with the same key and body replays the first response (marked `Idempotent-Replayed: true`) instead of sending again. 1-255 visible ASCII characters, unique per session. While the first request runs a retry gets 409 `IDEMPOTENCY_KEY_IN_PROGRESS`; after a failure that may have sent the message it gets 409 `IDEMPOTENCY_OUTCOME_UNKNOWN`. A 4xx or 501 refusal, or a 503 the database answered, before the engine call frees the key. Errors from an engine send keep it taken whatever their HTTP status, including 409, unless the engine proves that nothing was sent: a transport failure or a not-ready 409 before the message was handed over (the session not ready, WhatsApp Web reloading its page, or a Baileys connection replaced or stopped meanwhile), a WhatsApp rate limit, media it could not fetch, a sticker it could not read or convert (on whatsapp-web.js, one that is neither an image nor a video, or a video its host could not convert), a quoted, replied-to or forwarded message it does not hold (on Baileys, or holds under another chat), a send the engine cannot make (a 501), or, on Baileys, a preview image it could not read, a media upload that WhatsApp's media host refused, or a recipient WhatsApp reports as not registered.",
+            "description": "Optional. Makes the send safe to retry: within 24 hours, a retry with the same key and body replays the first response (marked `Idempotent-Replayed: true`) instead of sending again. 1-255 visible ASCII characters, unique per session and API key. While the first request runs a retry gets 409 `IDEMPOTENCY_KEY_IN_PROGRESS`; after a failure that may have sent the message it gets 409 `IDEMPOTENCY_OUTCOME_UNKNOWN`. A 4xx or 501 refusal, or a 503 the database answered, before the engine call frees the key. Errors from an engine send keep it taken whatever their HTTP status, including 409, unless the engine proves that nothing was sent: a transport failure or a not-ready 409 before the message was handed over (the session not ready, WhatsApp Web reloading its page, or a Baileys connection replaced or stopped meanwhile), a WhatsApp rate limit, media it could not fetch, a sticker it could not read or convert (on whatsapp-web.js, one that is neither an image nor a video, or a video its host could not convert), a quoted, replied-to or forwarded message it does not hold (on Baileys, or holds under another chat), a send the engine cannot make (a 501), or, on Baileys, a preview image it could not read, a media upload that WhatsApp's media host refused, or a recipient WhatsApp reports as not registered.",
             "required": false,
             "schema": {
               "type": "string"
@@ -4874,7 +4932,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
-            "description": "Optional. Makes the send safe to retry: within 24 hours, a retry with the same key and body replays the first response (marked `Idempotent-Replayed: true`) instead of sending again. 1-255 visible ASCII characters, unique per session. While the first request runs a retry gets 409 `IDEMPOTENCY_KEY_IN_PROGRESS`; after a failure that may have sent the message it gets 409 `IDEMPOTENCY_OUTCOME_UNKNOWN`. A 4xx or 501 refusal, or a 503 the database answered, before the engine call frees the key. Errors from an engine send keep it taken whatever their HTTP status, including 409, unless the engine proves that nothing was sent: a transport failure or a not-ready 409 before the message was handed over (the session not ready, WhatsApp Web reloading its page, or a Baileys connection replaced or stopped meanwhile), a WhatsApp rate limit, media it could not fetch, a sticker it could not read or convert (on whatsapp-web.js, one that is neither an image nor a video, or a video its host could not convert), a quoted, replied-to or forwarded message it does not hold (on Baileys, or holds under another chat), a send the engine cannot make (a 501), or, on Baileys, a preview image it could not read, a media upload that WhatsApp's media host refused, or a recipient WhatsApp reports as not registered.",
+            "description": "Optional. Makes the send safe to retry: within 24 hours, a retry with the same key and body replays the first response (marked `Idempotent-Replayed: true`) instead of sending again. 1-255 visible ASCII characters, unique per session and API key. While the first request runs a retry gets 409 `IDEMPOTENCY_KEY_IN_PROGRESS`; after a failure that may have sent the message it gets 409 `IDEMPOTENCY_OUTCOME_UNKNOWN`. A 4xx or 501 refusal, or a 503 the database answered, before the engine call frees the key. Errors from an engine send keep it taken whatever their HTTP status, including 409, unless the engine proves that nothing was sent: a transport failure or a not-ready 409 before the message was handed over (the session not ready, WhatsApp Web reloading its page, or a Baileys connection replaced or stopped meanwhile), a WhatsApp rate limit, media it could not fetch, a sticker it could not read or convert (on whatsapp-web.js, one that is neither an image nor a video, or a video its host could not convert), a quoted, replied-to or forwarded message it does not hold (on Baileys, or holds under another chat), a send the engine cannot make (a 501), or, on Baileys, a preview image it could not read, a media upload that WhatsApp's media host refused, or a recipient WhatsApp reports as not registered.",
             "required": false,
             "schema": {
               "type": "string"
@@ -5026,7 +5084,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
-            "description": "Optional. Makes the send safe to retry: within 24 hours, a retry with the same key and body replays the first response (marked `Idempotent-Replayed: true`) instead of sending again. 1-255 visible ASCII characters, unique per session. While the first request runs a retry gets 409 `IDEMPOTENCY_KEY_IN_PROGRESS`; after a failure that may have sent the message it gets 409 `IDEMPOTENCY_OUTCOME_UNKNOWN`. A 4xx or 501 refusal, or a 503 the database answered, before the engine call frees the key. Errors from an engine send keep it taken whatever their HTTP status, including 409, unless the engine proves that nothing was sent: a transport failure or a not-ready 409 before the message was handed over (the session not ready, WhatsApp Web reloading its page, or a Baileys connection replaced or stopped meanwhile), a WhatsApp rate limit, media it could not fetch, a sticker it could not read or convert (on whatsapp-web.js, one that is neither an image nor a video, or a video its host could not convert), a quoted, replied-to or forwarded message it does not hold (on Baileys, or holds under another chat), a send the engine cannot make (a 501), or, on Baileys, a preview image it could not read, a media upload that WhatsApp's media host refused, or a recipient WhatsApp reports as not registered.",
+            "description": "Optional. Makes the send safe to retry: within 24 hours, a retry with the same key and body replays the first response (marked `Idempotent-Replayed: true`) instead of sending again. 1-255 visible ASCII characters, unique per session and API key. While the first request runs a retry gets 409 `IDEMPOTENCY_KEY_IN_PROGRESS`; after a failure that may have sent the message it gets 409 `IDEMPOTENCY_OUTCOME_UNKNOWN`. A 4xx or 501 refusal, or a 503 the database answered, before the engine call frees the key. Errors from an engine send keep it taken whatever their HTTP status, including 409, unless the engine proves that nothing was sent: a transport failure or a not-ready 409 before the message was handed over (the session not ready, WhatsApp Web reloading its page, or a Baileys connection replaced or stopped meanwhile), a WhatsApp rate limit, media it could not fetch, a sticker it could not read or convert (on whatsapp-web.js, one that is neither an image nor a video, or a video its host could not convert), a quoted, replied-to or forwarded message it does not hold (on Baileys, or holds under another chat), a send the engine cannot make (a 501), or, on Baileys, a preview image it could not read, a media upload that WhatsApp's media host refused, or a recipient WhatsApp reports as not registered.",
             "required": false,
             "schema": {
               "type": "string"
@@ -5184,7 +5242,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
-            "description": "Optional. Makes the send safe to retry: within 24 hours, a retry with the same key and body replays the first response (marked `Idempotent-Replayed: true`) instead of sending again. 1-255 visible ASCII characters, unique per session. While the first request runs a retry gets 409 `IDEMPOTENCY_KEY_IN_PROGRESS`; after a failure that may have sent the message it gets 409 `IDEMPOTENCY_OUTCOME_UNKNOWN`. A 4xx or 501 refusal, or a 503 the database answered, before the engine call frees the key. Errors from an engine send keep it taken whatever their HTTP status, including 409, unless the engine proves that nothing was sent: a transport failure or a not-ready 409 before the message was handed over (the session not ready, WhatsApp Web reloading its page, or a Baileys connection replaced or stopped meanwhile), a WhatsApp rate limit, media it could not fetch, a sticker it could not read or convert (on whatsapp-web.js, one that is neither an image nor a video, or a video its host could not convert), a quoted, replied-to or forwarded message it does not hold (on Baileys, or holds under another chat), a send the engine cannot make (a 501), or, on Baileys, a preview image it could not read, a media upload that WhatsApp's media host refused, or a recipient WhatsApp reports as not registered.",
+            "description": "Optional. Makes the send safe to retry: within 24 hours, a retry with the same key and body replays the first response (marked `Idempotent-Replayed: true`) instead of sending again. 1-255 visible ASCII characters, unique per session and API key. While the first request runs a retry gets 409 `IDEMPOTENCY_KEY_IN_PROGRESS`; after a failure that may have sent the message it gets 409 `IDEMPOTENCY_OUTCOME_UNKNOWN`. A 4xx or 501 refusal, or a 503 the database answered, before the engine call frees the key. Errors from an engine send keep it taken whatever their HTTP status, including 409, unless the engine proves that nothing was sent: a transport failure or a not-ready 409 before the message was handed over (the session not ready, WhatsApp Web reloading its page, or a Baileys connection replaced or stopped meanwhile), a WhatsApp rate limit, media it could not fetch, a sticker it could not read or convert (on whatsapp-web.js, one that is neither an image nor a video, or a video its host could not convert), a quoted, replied-to or forwarded message it does not hold (on Baileys, or holds under another chat), a send the engine cannot make (a 501), or, on Baileys, a preview image it could not read, a media upload that WhatsApp's media host refused, or a recipient WhatsApp reports as not registered.",
             "required": false,
             "schema": {
               "type": "string"
@@ -5334,7 +5392,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
-            "description": "Optional. Makes the send safe to retry: within 24 hours, a retry with the same key and body replays the first response (marked `Idempotent-Replayed: true`) instead of sending again. 1-255 visible ASCII characters, unique per session. While the first request runs a retry gets 409 `IDEMPOTENCY_KEY_IN_PROGRESS`; after a failure that may have sent the message it gets 409 `IDEMPOTENCY_OUTCOME_UNKNOWN`. A 4xx or 501 refusal, or a 503 the database answered, before the engine call frees the key. Errors from an engine send keep it taken whatever their HTTP status, including 409, unless the engine proves that nothing was sent: a transport failure or a not-ready 409 before the message was handed over (the session not ready, WhatsApp Web reloading its page, or a Baileys connection replaced or stopped meanwhile), a WhatsApp rate limit, media it could not fetch, a sticker it could not read or convert (on whatsapp-web.js, one that is neither an image nor a video, or a video its host could not convert), a quoted, replied-to or forwarded message it does not hold (on Baileys, or holds under another chat), a send the engine cannot make (a 501), or, on Baileys, a preview image it could not read, a media upload that WhatsApp's media host refused, or a recipient WhatsApp reports as not registered.",
+            "description": "Optional. Makes the send safe to retry: within 24 hours, a retry with the same key and body replays the first response (marked `Idempotent-Replayed: true`) instead of sending again. 1-255 visible ASCII characters, unique per session and API key. While the first request runs a retry gets 409 `IDEMPOTENCY_KEY_IN_PROGRESS`; after a failure that may have sent the message it gets 409 `IDEMPOTENCY_OUTCOME_UNKNOWN`. A 4xx or 501 refusal, or a 503 the database answered, before the engine call frees the key. Errors from an engine send keep it taken whatever their HTTP status, including 409, unless the engine proves that nothing was sent: a transport failure or a not-ready 409 before the message was handed over (the session not ready, WhatsApp Web reloading its page, or a Baileys connection replaced or stopped meanwhile), a WhatsApp rate limit, media it could not fetch, a sticker it could not read or convert (on whatsapp-web.js, one that is neither an image nor a video, or a video its host could not convert), a quoted, replied-to or forwarded message it does not hold (on Baileys, or holds under another chat), a send the engine cannot make (a 501), or, on Baileys, a preview image it could not read, a media upload that WhatsApp's media host refused, or a recipient WhatsApp reports as not registered.",
             "required": false,
             "schema": {
               "type": "string"
@@ -5485,7 +5543,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
-            "description": "Optional. Makes the send safe to retry: within 24 hours, a retry with the same key and body replays the first response (marked `Idempotent-Replayed: true`) instead of sending again. 1-255 visible ASCII characters, unique per session. While the first request runs a retry gets 409 `IDEMPOTENCY_KEY_IN_PROGRESS`; after a failure that may have sent the message it gets 409 `IDEMPOTENCY_OUTCOME_UNKNOWN`. A 4xx or 501 refusal, or a 503 the database answered, before the engine call frees the key. Errors from an engine send keep it taken whatever their HTTP status, including 409, unless the engine proves that nothing was sent: a transport failure or a not-ready 409 before the message was handed over (the session not ready, WhatsApp Web reloading its page, or a Baileys connection replaced or stopped meanwhile), a WhatsApp rate limit, media it could not fetch, a sticker it could not read or convert (on whatsapp-web.js, one that is neither an image nor a video, or a video its host could not convert), a quoted, replied-to or forwarded message it does not hold (on Baileys, or holds under another chat), a send the engine cannot make (a 501), or, on Baileys, a preview image it could not read, a media upload that WhatsApp's media host refused, or a recipient WhatsApp reports as not registered.",
+            "description": "Optional. Makes the send safe to retry: within 24 hours, a retry with the same key and body replays the first response (marked `Idempotent-Replayed: true`) instead of sending again. 1-255 visible ASCII characters, unique per session and API key. While the first request runs a retry gets 409 `IDEMPOTENCY_KEY_IN_PROGRESS`; after a failure that may have sent the message it gets 409 `IDEMPOTENCY_OUTCOME_UNKNOWN`. A 4xx or 501 refusal, or a 503 the database answered, before the engine call frees the key. Errors from an engine send keep it taken whatever their HTTP status, including 409, unless the engine proves that nothing was sent: a transport failure or a not-ready 409 before the message was handed over (the session not ready, WhatsApp Web reloading its page, or a Baileys connection replaced or stopped meanwhile), a WhatsApp rate limit, media it could not fetch, a sticker it could not read or convert (on whatsapp-web.js, one that is neither an image nor a video, or a video its host could not convert), a quoted, replied-to or forwarded message it does not hold (on Baileys, or holds under another chat), a send the engine cannot make (a 501), or, on Baileys, a preview image it could not read, a media upload that WhatsApp's media host refused, or a recipient WhatsApp reports as not registered.",
             "required": false,
             "schema": {
               "type": "string"
@@ -5636,7 +5694,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
-            "description": "Optional. Makes the send safe to retry: within 24 hours, a retry with the same key and body replays the first response (marked `Idempotent-Replayed: true`) instead of sending again. 1-255 visible ASCII characters, unique per session. While the first request runs a retry gets 409 `IDEMPOTENCY_KEY_IN_PROGRESS`; after a failure that may have sent the message it gets 409 `IDEMPOTENCY_OUTCOME_UNKNOWN`. A 4xx or 501 refusal, or a 503 the database answered, before the engine call frees the key. Errors from an engine send keep it taken whatever their HTTP status, including 409, unless the engine proves that nothing was sent: a transport failure or a not-ready 409 before the message was handed over (the session not ready, WhatsApp Web reloading its page, or a Baileys connection replaced or stopped meanwhile), a WhatsApp rate limit, media it could not fetch, a sticker it could not read or convert (on whatsapp-web.js, one that is neither an image nor a video, or a video its host could not convert), a quoted, replied-to or forwarded message it does not hold (on Baileys, or holds under another chat), a send the engine cannot make (a 501), or, on Baileys, a preview image it could not read, a media upload that WhatsApp's media host refused, or a recipient WhatsApp reports as not registered.",
+            "description": "Optional. Makes the send safe to retry: within 24 hours, a retry with the same key and body replays the first response (marked `Idempotent-Replayed: true`) instead of sending again. 1-255 visible ASCII characters, unique per session and API key. While the first request runs a retry gets 409 `IDEMPOTENCY_KEY_IN_PROGRESS`; after a failure that may have sent the message it gets 409 `IDEMPOTENCY_OUTCOME_UNKNOWN`. A 4xx or 501 refusal, or a 503 the database answered, before the engine call frees the key. Errors from an engine send keep it taken whatever their HTTP status, including 409, unless the engine proves that nothing was sent: a transport failure or a not-ready 409 before the message was handed over (the session not ready, WhatsApp Web reloading its page, or a Baileys connection replaced or stopped meanwhile), a WhatsApp rate limit, media it could not fetch, a sticker it could not read or convert (on whatsapp-web.js, one that is neither an image nor a video, or a video its host could not convert), a quoted, replied-to or forwarded message it does not hold (on Baileys, or holds under another chat), a send the engine cannot make (a 501), or, on Baileys, a preview image it could not read, a media upload that WhatsApp's media host refused, or a recipient WhatsApp reports as not registered.",
             "required": false,
             "schema": {
               "type": "string"
@@ -5778,7 +5836,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
-            "description": "Optional. Makes the send safe to retry: within 24 hours, a retry with the same key and body replays the first response (marked `Idempotent-Replayed: true`) instead of sending again. 1-255 visible ASCII characters, unique per session. While the first request runs a retry gets 409 `IDEMPOTENCY_KEY_IN_PROGRESS`; after a failure that may have sent the message it gets 409 `IDEMPOTENCY_OUTCOME_UNKNOWN`. A 4xx or 501 refusal, or a 503 the database answered, before the engine call frees the key. Errors from an engine send keep it taken whatever their HTTP status, including 409, unless the engine proves that nothing was sent: a transport failure or a not-ready 409 before the message was handed over (the session not ready, WhatsApp Web reloading its page, or a Baileys connection replaced or stopped meanwhile), a WhatsApp rate limit, media it could not fetch, a sticker it could not read or convert (on whatsapp-web.js, one that is neither an image nor a video, or a video its host could not convert), a quoted, replied-to or forwarded message it does not hold (on Baileys, or holds under another chat), a send the engine cannot make (a 501), or, on Baileys, a preview image it could not read, a media upload that WhatsApp's media host refused, or a recipient WhatsApp reports as not registered.",
+            "description": "Optional. Makes the send safe to retry: within 24 hours, a retry with the same key and body replays the first response (marked `Idempotent-Replayed: true`) instead of sending again. 1-255 visible ASCII characters, unique per session and API key. While the first request runs a retry gets 409 `IDEMPOTENCY_KEY_IN_PROGRESS`; after a failure that may have sent the message it gets 409 `IDEMPOTENCY_OUTCOME_UNKNOWN`. A 4xx or 501 refusal, or a 503 the database answered, before the engine call frees the key. Errors from an engine send keep it taken whatever their HTTP status, including 409, unless the engine proves that nothing was sent: a transport failure or a not-ready 409 before the message was handed over (the session not ready, WhatsApp Web reloading its page, or a Baileys connection replaced or stopped meanwhile), a WhatsApp rate limit, media it could not fetch, a sticker it could not read or convert (on whatsapp-web.js, one that is neither an image nor a video, or a video its host could not convert), a quoted, replied-to or forwarded message it does not hold (on Baileys, or holds under another chat), a send the engine cannot make (a 501), or, on Baileys, a preview image it could not read, a media upload that WhatsApp's media host refused, or a recipient WhatsApp reports as not registered.",
             "required": false,
             "schema": {
               "type": "string"
@@ -5919,7 +5977,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
-            "description": "Optional. Makes the send safe to retry: within 24 hours, a retry with the same key and body replays the first response (marked `Idempotent-Replayed: true`) instead of sending again. 1-255 visible ASCII characters, unique per session. While the first request runs a retry gets 409 `IDEMPOTENCY_KEY_IN_PROGRESS`; after a failure that may have sent the message it gets 409 `IDEMPOTENCY_OUTCOME_UNKNOWN`. A 4xx or 501 refusal, or a 503 the database answered, before the engine call frees the key. Errors from an engine send keep it taken whatever their HTTP status, including 409, unless the engine proves that nothing was sent: a transport failure or a not-ready 409 before the message was handed over (the session not ready, WhatsApp Web reloading its page, or a Baileys connection replaced or stopped meanwhile), a WhatsApp rate limit, media it could not fetch, a sticker it could not read or convert (on whatsapp-web.js, one that is neither an image nor a video, or a video its host could not convert), a quoted, replied-to or forwarded message it does not hold (on Baileys, or holds under another chat), a send the engine cannot make (a 501), or, on Baileys, a preview image it could not read, a media upload that WhatsApp's media host refused, or a recipient WhatsApp reports as not registered.",
+            "description": "Optional. Makes the send safe to retry: within 24 hours, a retry with the same key and body replays the first response (marked `Idempotent-Replayed: true`) instead of sending again. 1-255 visible ASCII characters, unique per session and API key. While the first request runs a retry gets 409 `IDEMPOTENCY_KEY_IN_PROGRESS`; after a failure that may have sent the message it gets 409 `IDEMPOTENCY_OUTCOME_UNKNOWN`. A 4xx or 501 refusal, or a 503 the database answered, before the engine call frees the key. Errors from an engine send keep it taken whatever their HTTP status, including 409, unless the engine proves that nothing was sent: a transport failure or a not-ready 409 before the message was handed over (the session not ready, WhatsApp Web reloading its page, or a Baileys connection replaced or stopped meanwhile), a WhatsApp rate limit, media it could not fetch, a sticker it could not read or convert (on whatsapp-web.js, one that is neither an image nor a video, or a video its host could not convert), a quoted, replied-to or forwarded message it does not hold (on Baileys, or holds under another chat), a send the engine cannot make (a 501), or, on Baileys, a preview image it could not read, a media upload that WhatsApp's media host refused, or a recipient WhatsApp reports as not registered.",
             "required": false,
             "schema": {
               "type": "string"
@@ -6069,7 +6127,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
-            "description": "Optional. Makes the send safe to retry: within 24 hours, a retry with the same key and body replays the first response (marked `Idempotent-Replayed: true`) instead of sending again. 1-255 visible ASCII characters, unique per session. While the first request runs a retry gets 409 `IDEMPOTENCY_KEY_IN_PROGRESS`; after a failure that may have sent the message it gets 409 `IDEMPOTENCY_OUTCOME_UNKNOWN`. A 4xx or 501 refusal, or a 503 the database answered, before the engine call frees the key. Errors from an engine send keep it taken whatever their HTTP status, including 409, unless the engine proves that nothing was sent: a transport failure or a not-ready 409 before the message was handed over (the session not ready, WhatsApp Web reloading its page, or a Baileys connection replaced or stopped meanwhile), a WhatsApp rate limit, media it could not fetch, a sticker it could not read or convert (on whatsapp-web.js, one that is neither an image nor a video, or a video its host could not convert), a quoted, replied-to or forwarded message it does not hold (on Baileys, or holds under another chat), a send the engine cannot make (a 501), or, on Baileys, a preview image it could not read, a media upload that WhatsApp's media host refused, or a recipient WhatsApp reports as not registered.",
+            "description": "Optional. Makes the send safe to retry: within 24 hours, a retry with the same key and body replays the first response (marked `Idempotent-Replayed: true`) instead of sending again. 1-255 visible ASCII characters, unique per session and API key. While the first request runs a retry gets 409 `IDEMPOTENCY_KEY_IN_PROGRESS`; after a failure that may have sent the message it gets 409 `IDEMPOTENCY_OUTCOME_UNKNOWN`. A 4xx or 501 refusal, or a 503 the database answered, before the engine call frees the key. Errors from an engine send keep it taken whatever their HTTP status, including 409, unless the engine proves that nothing was sent: a transport failure or a not-ready 409 before the message was handed over (the session not ready, WhatsApp Web reloading its page, or a Baileys connection replaced or stopped meanwhile), a WhatsApp rate limit, media it could not fetch, a sticker it could not read or convert (on whatsapp-web.js, one that is neither an image nor a video, or a video its host could not convert), a quoted, replied-to or forwarded message it does not hold (on Baileys, or holds under another chat), a send the engine cannot make (a 501), or, on Baileys, a preview image it could not read, a media upload that WhatsApp's media host refused, or a recipient WhatsApp reports as not registered.",
             "required": false,
             "schema": {
               "type": "string"
@@ -6213,7 +6271,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
-            "description": "Optional. Makes the send safe to retry: within 24 hours, a retry with the same key and body replays the first response (marked `Idempotent-Replayed: true`) instead of sending again. 1-255 visible ASCII characters, unique per session. While the first request runs a retry gets 409 `IDEMPOTENCY_KEY_IN_PROGRESS`; after a failure that may have sent the message it gets 409 `IDEMPOTENCY_OUTCOME_UNKNOWN`. A 4xx or 501 refusal, or a 503 the database answered, before the engine call frees the key. Errors from an engine send keep it taken whatever their HTTP status, including 409, unless the engine proves that nothing was sent: a transport failure or a not-ready 409 before the message was handed over (the session not ready, WhatsApp Web reloading its page, or a Baileys connection replaced or stopped meanwhile), a WhatsApp rate limit, media it could not fetch, a sticker it could not read or convert (on whatsapp-web.js, one that is neither an image nor a video, or a video its host could not convert), a quoted, replied-to or forwarded message it does not hold (on Baileys, or holds under another chat), a send the engine cannot make (a 501), or, on Baileys, a preview image it could not read, a media upload that WhatsApp's media host refused, or a recipient WhatsApp reports as not registered.",
+            "description": "Optional. Makes the send safe to retry: within 24 hours, a retry with the same key and body replays the first response (marked `Idempotent-Replayed: true`) instead of sending again. 1-255 visible ASCII characters, unique per session and API key. While the first request runs a retry gets 409 `IDEMPOTENCY_KEY_IN_PROGRESS`; after a failure that may have sent the message it gets 409 `IDEMPOTENCY_OUTCOME_UNKNOWN`. A 4xx or 501 refusal, or a 503 the database answered, before the engine call frees the key. Errors from an engine send keep it taken whatever their HTTP status, including 409, unless the engine proves that nothing was sent: a transport failure or a not-ready 409 before the message was handed over (the session not ready, WhatsApp Web reloading its page, or a Baileys connection replaced or stopped meanwhile), a WhatsApp rate limit, media it could not fetch, a sticker it could not read or convert (on whatsapp-web.js, one that is neither an image nor a video, or a video its host could not convert), a quoted, replied-to or forwarded message it does not hold (on Baileys, or holds under another chat), a send the engine cannot make (a 501), or, on Baileys, a preview image it could not read, a media upload that WhatsApp's media host refused, or a recipient WhatsApp reports as not registered.",
             "required": false,
             "schema": {
               "type": "string"
@@ -6345,7 +6403,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
-            "description": "Optional. Makes the send safe to retry: within 24 hours, a retry with the same key and body replays the first response (marked `Idempotent-Replayed: true`) instead of sending again. 1-255 visible ASCII characters, unique per session. While the first request runs a retry gets 409 `IDEMPOTENCY_KEY_IN_PROGRESS`; after a failure that may have sent the message it gets 409 `IDEMPOTENCY_OUTCOME_UNKNOWN`. A 4xx or 501 refusal, or a 503 the database answered, before the engine call frees the key. Errors from an engine send keep it taken whatever their HTTP status, including 409, unless the engine proves that nothing was sent: a transport failure or a not-ready 409 before the message was handed over (the session not ready, WhatsApp Web reloading its page, or a Baileys connection replaced or stopped meanwhile), a WhatsApp rate limit, media it could not fetch, a sticker it could not read or convert (on whatsapp-web.js, one that is neither an image nor a video, or a video its host could not convert), a quoted, replied-to or forwarded message it does not hold (on Baileys, or holds under another chat), a send the engine cannot make (a 501), or, on Baileys, a preview image it could not read, a media upload that WhatsApp's media host refused, or a recipient WhatsApp reports as not registered.",
+            "description": "Optional. Makes the send safe to retry: within 24 hours, a retry with the same key and body replays the first response (marked `Idempotent-Replayed: true`) instead of sending again. 1-255 visible ASCII characters, unique per session and API key. While the first request runs a retry gets 409 `IDEMPOTENCY_KEY_IN_PROGRESS`; after a failure that may have sent the message it gets 409 `IDEMPOTENCY_OUTCOME_UNKNOWN`. A 4xx or 501 refusal, or a 503 the database answered, before the engine call frees the key. Errors from an engine send keep it taken whatever their HTTP status, including 409, unless the engine proves that nothing was sent: a transport failure or a not-ready 409 before the message was handed over (the session not ready, WhatsApp Web reloading its page, or a Baileys connection replaced or stopped meanwhile), a WhatsApp rate limit, media it could not fetch, a sticker it could not read or convert (on whatsapp-web.js, one that is neither an image nor a video, or a video its host could not convert), a quoted, replied-to or forwarded message it does not hold (on Baileys, or holds under another chat), a send the engine cannot make (a 501), or, on Baileys, a preview image it could not read, a media upload that WhatsApp's media host refused, or a recipient WhatsApp reports as not registered.",
             "required": false,
             "schema": {
               "type": "string"
@@ -6476,7 +6534,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
-            "description": "Optional. Makes the send safe to retry: within 24 hours, a retry with the same key and body replays the first response (marked `Idempotent-Replayed: true`) instead of sending again. 1-255 visible ASCII characters, unique per session. While the first request runs a retry gets 409 `IDEMPOTENCY_KEY_IN_PROGRESS`; after a failure that may have sent the message it gets 409 `IDEMPOTENCY_OUTCOME_UNKNOWN`. A 4xx or 501 refusal, or a 503 the database answered, before the engine call frees the key. Errors from an engine send keep it taken whatever their HTTP status, including 409, unless the engine proves that nothing was sent: a transport failure or a not-ready 409 before the message was handed over (the session not ready, WhatsApp Web reloading its page, or a Baileys connection replaced or stopped meanwhile), a WhatsApp rate limit, media it could not fetch, a sticker it could not read or convert (on whatsapp-web.js, one that is neither an image nor a video, or a video its host could not convert), a quoted, replied-to or forwarded message it does not hold (on Baileys, or holds under another chat), a send the engine cannot make (a 501), or, on Baileys, a preview image it could not read, a media upload that WhatsApp's media host refused, or a recipient WhatsApp reports as not registered.",
+            "description": "Optional. Makes the send safe to retry: within 24 hours, a retry with the same key and body replays the first response (marked `Idempotent-Replayed: true`) instead of sending again. 1-255 visible ASCII characters, unique per session and API key. While the first request runs a retry gets 409 `IDEMPOTENCY_KEY_IN_PROGRESS`; after a failure that may have sent the message it gets 409 `IDEMPOTENCY_OUTCOME_UNKNOWN`. A 4xx or 501 refusal, or a 503 the database answered, before the engine call frees the key. Errors from an engine send keep it taken whatever their HTTP status, including 409, unless the engine proves that nothing was sent: a transport failure or a not-ready 409 before the message was handed over (the session not ready, WhatsApp Web reloading its page, or a Baileys connection replaced or stopped meanwhile), a WhatsApp rate limit, media it could not fetch, a sticker it could not read or convert (on whatsapp-web.js, one that is neither an image nor a video, or a video its host could not convert), a quoted, replied-to or forwarded message it does not hold (on Baileys, or holds under another chat), a send the engine cannot make (a 501), or, on Baileys, a preview image it could not read, a media upload that WhatsApp's media host refused, or a recipient WhatsApp reports as not registered.",
             "required": false,
             "schema": {
               "type": "string"
@@ -6637,7 +6695,7 @@
             }
           },
           "403": {
-            "description": "The API key's role, session or chat scope, capability blocklist, or IP allow-list does not allow this operation",
+            "description": "On Baileys, WhatsApp refused the reaction to a channel post, which waits for WhatsApp's acknowledgement. Also returned when the API key's role, session or chat scope, capability blocklist, or IP allow-list does not allow this operation.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6667,7 +6725,7 @@
             }
           },
           "503": {
-            "description": "Baileys could not complete the recipient lookup within the request budget. On send routes, no message was handed to WhatsApp for this lookup failure. On Baileys, also when WhatsApp rate-limits the request (code 429: nothing was sent, and a keyed send frees its `Idempotency-Key`), times out a query it awaits (code 408: the outcome is not proven, and a keyed send keeps its `Idempotency-Key` taken), or the connection closes before the message is written (nothing was sent, and a keyed send frees its `Idempotency-Key`). The whatsapp-web.js page connection died mid-request, or WhatsApp Web did not answer within the request budget. The change may or may not have been applied; repeating the request is safe, since it converges on the same state.",
+            "description": "Baileys could not complete the recipient lookup within the request budget. On send routes, no message was handed to WhatsApp for this lookup failure. On Baileys, also when WhatsApp rate-limits the request (code 429: nothing was sent, and a keyed send frees its `Idempotency-Key`), times out a query it awaits (code 408: the outcome is not proven, and a keyed send keeps its `Idempotency-Key` taken), or the connection closes before the message is written (nothing was sent, and a keyed send frees its `Idempotency-Key`). On Baileys, a channel message change waits for WhatsApp's acknowledgement and also answers 503 when none arrives within a minute (the change may have been applied) or, for an edit or a deletion, while an earlier change of that message still awaits one, up to two minutes after it was sent (nothing was sent). A deletion or a reaction also answers 503 when the gateway does not hold the post's server id, which WhatsApp gives with its acknowledgement of the post and both need (nothing was sent): retry shortly after the post. A post made before the gateway kept the id cannot be deleted or reacted to through the API. The whatsapp-web.js page connection died mid-request, or WhatsApp Web did not answer within the request budget. The change may or may not have been applied; repeating the request is safe, since it converges on the same state.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7357,7 +7415,7 @@
             }
           },
           "403": {
-            "description": "The API key's role, session or chat scope, capability blocklist, or IP allow-list does not allow this operation",
+            "description": "On Baileys, WhatsApp refused the deletion of a channel message, which waits for WhatsApp's acknowledgement. Also returned when the API key's role, session or chat scope, capability blocklist, or IP allow-list does not allow this operation.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7387,7 +7445,7 @@
             }
           },
           "503": {
-            "description": "Baileys could not complete the recipient lookup within the request budget. On send routes, no message was handed to WhatsApp for this lookup failure. On Baileys, also when WhatsApp rate-limits the request (code 429: nothing was sent, and a keyed send frees its `Idempotency-Key`), times out a query it awaits (code 408: the outcome is not proven, and a keyed send keeps its `Idempotency-Key` taken), or the connection closes before the message is written (nothing was sent, and a keyed send frees its `Idempotency-Key`). WhatsApp did not answer within the request budget. The change may or may not have been applied — the gateway stopped waiting for a confirmation that never came.",
+            "description": "Baileys could not complete the recipient lookup within the request budget. On send routes, no message was handed to WhatsApp for this lookup failure. On Baileys, also when WhatsApp rate-limits the request (code 429: nothing was sent, and a keyed send frees its `Idempotency-Key`), times out a query it awaits (code 408: the outcome is not proven, and a keyed send keeps its `Idempotency-Key` taken), or the connection closes before the message is written (nothing was sent, and a keyed send frees its `Idempotency-Key`). WhatsApp did not answer within the request budget. The change may or may not have been applied — the gateway stopped waiting for a confirmation that never came. On Baileys, a channel message change waits for WhatsApp's acknowledgement and also answers 503 when none arrives within a minute (the change may have been applied) or, for an edit or a deletion, while an earlier change of that message still awaits one, up to two minutes after it was sent (nothing was sent). A deletion or a reaction also answers 503 when the gateway does not hold the post's server id, which WhatsApp gives with its acknowledgement of the post and both need (nothing was sent): retry shortly after the post. A post made before the gateway kept the id cannot be deleted or reacted to through the API.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7897,7 +7955,7 @@
             }
           },
           "403": {
-            "description": "The engine refused the edit. Both engines refuse a message the account did not send and one with no text or caption to edit (a location, sticker, poll, contact card or audio); whatsapp-web.js reads the refusal from the page. Past its own guards the Baileys engine has no acceptance signal and answers 200. Also returned when the API key's role, session or chat scope, capability blocklist, or IP allow-list does not allow this operation.",
+            "description": "The engine refused the edit. Both engines refuse a message the account did not send and one with no text or caption to edit (a location, sticker, poll, contact card or audio); whatsapp-web.js reads the refusal from the page. Past its own guards the Baileys engine has no acceptance signal for a chat message and answers 200, while it waits for WhatsApp's acknowledgement of a channel message edit and answers 403 when WhatsApp refuses it. Also returned when the API key's role, session or chat scope, capability blocklist, or IP allow-list does not allow this operation.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7927,7 +7985,7 @@
             }
           },
           "503": {
-            "description": "Baileys could not complete the recipient lookup within the request budget. On send routes, no message was handed to WhatsApp for this lookup failure. On Baileys, also when WhatsApp rate-limits the request (code 429: nothing was sent, and a keyed send frees its `Idempotency-Key`), times out a query it awaits (code 408: the outcome is not proven, and a keyed send keeps its `Idempotency-Key` taken), or the connection closes before the message is written (nothing was sent, and a keyed send frees its `Idempotency-Key`). The whatsapp-web.js page connection died mid-request, or WhatsApp Web did not answer within the request budget. The change may or may not have been applied; repeating the request is safe, since it converges on the same state.",
+            "description": "Baileys could not complete the recipient lookup within the request budget. On send routes, no message was handed to WhatsApp for this lookup failure. On Baileys, also when WhatsApp rate-limits the request (code 429: nothing was sent, and a keyed send frees its `Idempotency-Key`), times out a query it awaits (code 408: the outcome is not proven, and a keyed send keeps its `Idempotency-Key` taken), or the connection closes before the message is written (nothing was sent, and a keyed send frees its `Idempotency-Key`). The whatsapp-web.js page connection died mid-request, or WhatsApp Web did not answer within the request budget. The change may or may not have been applied; repeating the request is safe, since it converges on the same state. On Baileys, a channel message change waits for WhatsApp's acknowledgement and also answers 503 when none arrives within a minute (the change may have been applied) or, for an edit or a deletion, while an earlier change of that message still awaits one, up to two minutes after it was sent (nothing was sent).",
             "content": {
               "application/json": {
                 "schema": {
@@ -8019,7 +8077,7 @@
             }
           },
           "429": {
-            "description": "Too many bulk batches in progress on this node (BULK_MAX_CONCURRENT_BATCHES); retry shortly",
+            "description": "Too many bulk batches in progress on this node (BULK_MAX_CONCURRENT_BATCHES), retry shortly; or the session is in its quiet hours (`code: SEND_PACING_LIMITED`), retry after `retryAfterSeconds`",
             "content": {
               "application/json": {
                 "schema": {
@@ -8836,6 +8894,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "A restart request is in progress or the server is already restarting (`code: RESTART_ALREADY_RUNNING`); nothing was written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "summary": "Save infrastructure configuration to .env file",
@@ -8982,7 +9050,7 @@
             }
           },
           "503": {
-            "description": "Refused with code EXPORT_TIMED_OUT: the export had not sent its first byte 60 minutes after the request. Back the database up with scripts/backup.sh instead. Refused with code EXPORT_STOPPED: the gateway stopped before the export sent its first byte, ending and removing a copy of the database written for it; export again once it is back.",
+            "description": "Refused with code EXPORT_STOPPED: the gateway stopped before the export sent its first byte, ending and removing a copy of the database written for it; export again once it is back.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9065,7 +9133,7 @@
             }
           },
           "409": {
-            "description": "Refused, with the reason in `code`. IMPORT_ALREADY_RUNNING: another import is running — wait for it. EXPORT_IN_PROGRESS: a data export is running; wait for it. IMPORT_NESTED_TRANSACTION: another database transaction holds this connection, so a restore could not be made durable — retry with nothing else in flight. IMPORT_WOULD_ORPHAN_ENGINES: sessions the backup would remove are running, starting or waiting to relaunch here — retry with stopOrphans=true to stop them in-request, or force=true to proceed and restart after. Only the last of these is retryable with stopOrphans; the others leave nothing to decide",
+            "description": "Refused, with the reason in `code`. IMPORT_ALREADY_RUNNING: another import is running — wait for it. EXPORT_IN_PROGRESS: a data export is running; wait for it. IMPORT_NESTED_TRANSACTION: another database transaction holds this connection, so a restore could not be made durable — retry with nothing else in flight. IMPORT_SESSION_DELETE_RUNNING: on PostgreSQL, a session is being deleted, or a delete, a takeover or another restore held the database past the lock wait; retry once it has ended. Either of these two raised once orphan engines were stopped names them (`stoppedOrphanEngines`, `failedOrphanEngines`) and, in `notices`, any start or relaunch the stop cancelled. IMPORT_WOULD_ORPHAN_ENGINES: sessions the backup would remove are running, starting or waiting to relaunch here — retry with stopOrphans=true to stop them in-request, or force=true to proceed and restart after. Only the last of these is retryable with stopOrphans; the others leave nothing to decide",
             "content": {
               "application/json": {
                 "schema": {
@@ -9199,7 +9267,7 @@
             }
           },
           "409": {
-            "description": "The local storage directory cannot be enumerated completely, so the answer would silently leave files out: it holds a symbolic link, a directory the app cannot read, or one nested too deep. `message` names the path relative to the storage root and the cause. Replace a link with a bind mount or fix the permissions, then retry; nothing was written.",
+            "description": "The local storage directory cannot be enumerated completely, so the answer would silently leave files out: it holds a symbolic link, a directory the app cannot read, or one nested too deep. `message` names the path relative to the storage root and the cause. Replace a link with a bind mount or fix the permissions, then retry; nothing was written. Also returned when another storage export or import is already in progress.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9273,6 +9341,16 @@
           },
           "403": {
             "description": "The API key's role, session or chat scope, capability blocklist, or IP allow-list does not allow this operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another storage import or export is already in progress.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9860,7 +9938,7 @@
     },
     "/api/sessions/{sessionId}/contacts/check/{number}": {
       "get": {
-        "description": "Returns whether the number is a registered WhatsApp account and its canonical id. Use this to pre-validate a recipient before sending. Only the digits of `number` are queried, so a `+`, spaces or an `@c.us` suffix are tolerated. Baileys also checks unmapped phone destinations before sending: a number reported as unregistered is rejected with 400. A successful check does not confirm message delivery. Requires an OPERATOR key.",
+        "description": "Returns whether the number is a registered WhatsApp account and its canonical id. Use this to pre-validate a recipient before sending. Only the digits of `number` are queried, so a `+`, spaces or an `@c.us` suffix are tolerated. Write the number with its country code. On whatsapp-web.js, digits that can be no phone number in that form (a leading 0 or 10, fewer than 5 digits or more than 20) answer `exists: false` without a query, as WhatsApp Web builds no id from them; Baileys asks WhatsApp about them as typed. Baileys also checks unmapped phone destinations before sending: a number reported as unregistered is rejected with 400. A successful check does not confirm message delivery. Requires an OPERATOR key.",
         "operationId": "ContactController_checkNumber",
         "parameters": [
           {
@@ -9894,7 +9972,7 @@
             }
           },
           "400": {
-            "description": "Session is not started, or `number` is an id of another kind (a privacy id, a group or a channel) or holds no digits, so it names no phone number",
+            "description": "Session is not started, or `number` is an id of another kind (a privacy id, a group or a channel), holds no digits, or names an agent other than `.0` (`<n>.1@c.us` or `<n>_1@c.us`), so it names no phone number",
             "content": {
               "application/json": {
                 "schema": {
@@ -9952,7 +10030,7 @@
     },
     "/api/sessions/{sessionId}/contacts/{number}/lid": {
       "get": {
-        "description": "Returns the `<lid>@lid` WhatsApp holds for a phone number, the reverse of `GET /contacts/{contactId}/phone`, without sending a message. A number WhatsApp holds no LID for answers `lid: null`, as does an unregistered one; use `check/{number}` to tell them apart. The gateway stores nothing from the lookup. Both engines may send a query to WhatsApp, so bulk lookups put the linked account at risk. Requires an OPERATOR key.",
+        "description": "Returns the `<lid>@lid` WhatsApp holds for a phone number, the reverse of `GET /contacts/{contactId}/phone`, without sending a message. A number WhatsApp holds no LID for answers `lid: null`, as does an unregistered one; use `check/{number}` to tell them apart. Digits that can be no phone number written with its country code (a leading 0 or 10, fewer than 5 digits or more than 20) answer `lid: null` without a query. The gateway stores nothing from the lookup. Both engines may send a query to WhatsApp, so bulk lookups put the linked account at risk. Requires an OPERATOR key.",
         "operationId": "ContactController_getContactLid",
         "parameters": [
           {
@@ -10693,7 +10771,7 @@
             }
           },
           "503": {
-            "description": "WhatsApp did not answer within the request budget. The change may or may not have been applied — the gateway stopped waiting for a confirmation that never came. On Baileys, also answered when WhatsApp rate-limits or times out the request (code 429 or 408); retry after a pause. On whatsapp-web.js, also when WhatsApp answers the join with a rate limit, a timeout or a server error (408, 423, 429 or 5xx): the account joined nothing, so retry after a pause.",
+            "description": "WhatsApp did not answer within the request budget. The change may or may not have been applied — the gateway stopped waiting for a confirmation that never came. On Baileys, also answered when WhatsApp rate-limits or times out the request (code 429 or 408); retry after a pause. On whatsapp-web.js, also when WhatsApp answers the join with a rate limit, a timeout or a server error (408, 423, 429 or 5xx): the account joined nothing, so retry after a pause. On whatsapp-web.js, also when the page's invite link bundle fails to load or stays pending for ten seconds: nothing was asked of WhatsApp, so retry after a pause.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10974,7 +11052,7 @@
             }
           },
           "400": {
-            "description": "A participant does not name an individual. Pass a phone number, `<phone>@c.us` or `<lid>@lid`; a group id or free text is rejected. With send pacing on, also answered (without `retryAfterSeconds`) when the request names more new contacts than the whole day's cold-reachout allowance; split it into smaller batches. Also answered when the group id in the path does not name a group.",
+            "description": "A participant does not name an individual. Pass a phone number with its country code, `<phone>@c.us` or `<lid>@lid`; a group id, free text, or a number starting with 0 or 10 or holding more than 20 digits is rejected. With send pacing on, also answered (without `retryAfterSeconds`) when the request names more new contacts than the whole day's cold-reachout allowance; split it into smaller batches. Also answered when the group id in the path does not name a group.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11083,7 +11161,7 @@
             }
           },
           "400": {
-            "description": "A participant does not name an individual. Pass a phone number, `<phone>@c.us` or `<lid>@lid`; a group id or free text is rejected. Also answered when the group id in the path does not name a group.",
+            "description": "A participant does not name an individual. Pass a phone number with its country code, `<phone>@c.us` or `<lid>@lid`; a group id, free text, or a number starting with 0 or 10 or holding more than 20 digits is rejected. Also answered when the group id in the path does not name a group.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11194,7 +11272,7 @@
             }
           },
           "400": {
-            "description": "A participant does not name an individual. Pass a phone number, `<phone>@c.us` or `<lid>@lid`; a group id or free text is rejected. Also answered when the group id in the path does not name a group.",
+            "description": "A participant does not name an individual. Pass a phone number with its country code, `<phone>@c.us` or `<lid>@lid`; a group id, free text, or a number starting with 0 or 10 or holding more than 20 digits is rejected. Also answered when the group id in the path does not name a group.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11305,7 +11383,7 @@
             }
           },
           "400": {
-            "description": "A participant does not name an individual. Pass a phone number, `<phone>@c.us` or `<lid>@lid`; a group id or free text is rejected. Also answered when the group id in the path does not name a group.",
+            "description": "A participant does not name an individual. Pass a phone number with its country code, `<phone>@c.us` or `<lid>@lid`; a group id, free text, or a number starting with 0 or 10 or holding more than 20 digits is rejected. Also answered when the group id in the path does not name a group.",
             "content": {
               "application/json": {
                 "schema": {
@@ -12589,7 +12667,7 @@
             }
           },
           "503": {
-            "description": "WhatsApp did not answer the invite-code query — retry shortly. On Baileys, also answered when WhatsApp rate-limits or times out the request (code 429 or 408); retry after a pause. On whatsapp-web.js, also when WhatsApp answers the read with a rate limit, a timeout or a server error (408, 423, 429 or 5xx): no code was returned, so retry after a pause.",
+            "description": "WhatsApp did not answer the invite-code query — retry shortly. On Baileys, also answered when WhatsApp rate-limits or times out the request (code 429 or 408); retry after a pause. On whatsapp-web.js, also when WhatsApp answers the read with a rate limit, a timeout or a server error (408, 423, 429 or 5xx): no code was returned, so retry after a pause. On whatsapp-web.js, also when the page's invite link bundle fails to load or stays pending for ten seconds: nothing was asked of WhatsApp, so retry after a pause.",
             "content": {
               "application/json": {
                 "schema": {
@@ -12700,7 +12778,7 @@
             }
           },
           "503": {
-            "description": "On Baileys, WhatsApp did not answer the invite-code revocation in time, or rate-limited or timed it out (code 429 or 408); retry after a pause. On whatsapp-web.js, only when WhatsApp answers the revoke with a rate limit, a timeout or a server error (408, 423, 429 or 5xx): the current code is unchanged, so retry after a pause. On whatsapp-web.js a protocol timeout or a page that died mid-call answers 500 instead, since the revoke may already have rotated the code: read the current code before repeating it.",
+            "description": "On Baileys, WhatsApp did not answer the invite-code revocation in time, or rate-limited or timed it out (code 429 or 408); retry after a pause. On whatsapp-web.js, when WhatsApp answers the revoke with a rate limit, a timeout or a server error (408, 423, 429 or 5xx), or when the page's invite link bundle fails to load or stays pending for ten seconds (nothing was asked of WhatsApp): the current code is unchanged, so retry after a pause. On whatsapp-web.js a protocol timeout or a page that died mid-call answers 500 instead, since the revoke may already have rotated the code: read the current code before repeating it.",
             "content": {
               "application/json": {
                 "schema": {
@@ -12864,7 +12942,7 @@
             }
           },
           "403": {
-            "description": "The API key's role, session or chat scope, capability blocklist, or IP allow-list does not allow this operation",
+            "description": "On Baileys, WhatsApp refused the new text. Also returned when the API key's role, session or chat scope, capability blocklist, or IP allow-list does not allow this operation.",
             "content": {
               "application/json": {
                 "schema": {
@@ -12966,7 +13044,7 @@
             }
           },
           "403": {
-            "description": "The whatsapp-web.js engine refused the picture change. The Baileys engine has no acceptance signal and answers 200 for an upload WhatsApp declined. Also returned when the API key's role, session or chat scope, capability blocklist, or IP allow-list does not allow this operation.",
+            "description": "WhatsApp refused the picture change. Also returned when the API key's role, session or chat scope, capability blocklist, or IP allow-list does not allow this operation.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13066,7 +13144,7 @@
             }
           },
           "403": {
-            "description": "The whatsapp-web.js engine refused the picture removal. The Baileys engine has no acceptance signal and answers 200 for a removal WhatsApp declined. Also returned when the API key's role, session or chat scope, capability blocklist, or IP allow-list does not allow this operation.",
+            "description": "WhatsApp refused the picture removal. Also returned when the API key's role, session or chat scope, capability blocklist, or IP allow-list does not allow this operation.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13966,16 +14044,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "labelId": {
-                    "type": "string",
-                    "description": "Label ID to add"
-                  }
-                },
-                "required": [
-                  "labelId"
-                ]
+                "$ref": "#/components/schemas/AddLabelDto"
               }
             }
           }
@@ -15174,17 +15243,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "inviteCode": {
-                    "type": "string",
-                    "description": "Channel invite code (from channel link)",
-                    "example": "ABC123xyz"
-                  }
-                },
-                "required": [
-                  "inviteCode"
-                ]
+                "$ref": "#/components/schemas/SubscribeChannelDto"
               }
             }
           }
@@ -15774,6 +15833,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional. Makes the send safe to retry: within 24 hours, a retry with the same key and body replays the first response (marked `Idempotent-Replayed: true`) instead of sending again. 1-255 visible ASCII characters, unique per session and API key. While the first request runs a retry gets 409 `IDEMPOTENCY_KEY_IN_PROGRESS`; after a failure that may have sent the message it gets 409 `IDEMPOTENCY_OUTCOME_UNKNOWN`. A 4xx or 501 refusal, or a 503 the database answered, before the engine call frees the key. Errors from an engine send keep it taken whatever their HTTP status, including 409, unless the engine proves that nothing was sent: a transport failure or a not-ready 409 before the message was handed over (the session not ready, WhatsApp Web reloading its page, or a Baileys connection replaced or stopped meanwhile), a WhatsApp rate limit, media it could not fetch, a sticker it could not read or convert (on whatsapp-web.js, one that is neither an image nor a video, or a video its host could not convert), a quoted, replied-to or forwarded message it does not hold (on Baileys, or holds under another chat), a send the engine cannot make (a 501), or, on Baileys, a preview image it could not read, a media upload that WhatsApp's media host refused, or a recipient WhatsApp reports as not registered.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -15838,7 +15906,17 @@
             }
           },
           "409": {
-            "description": "The session is not connected: an engine exists for it but is not `ready`, meaning disconnected, reconnecting, or still initializing, so the post never reached WhatsApp. Wait for `ready` and retry. On whatsapp-web.js, WhatsApp Web periodically reloads its own page and the engine re-injects into it: a post made until it has answers a `409` naming the reload, with `code` `ENGINE_PAGE_RELOADING` and `retryAfterSeconds`, and was not posted. A post cut short while it ran is the exception, by a reload on whatsapp-web.js or by a connection replaced or stopped while it was written on Baileys: it answers a `409` with no `code` that says it may or may not have been published, so check your status before posting it again.",
+            "description": "The session is not connected: an engine exists for it but is not `ready`, meaning disconnected, reconnecting, or still initializing, so the post never reached WhatsApp. Wait for `ready` and retry. On whatsapp-web.js, WhatsApp Web periodically reloads its own page and the engine re-injects into it: a post made until it has answers a `409` naming the reload, with `code` `ENGINE_PAGE_RELOADING` and `retryAfterSeconds`, and was not posted. A post cut short while it ran is the exception, by a reload on whatsapp-web.js or by a connection replaced or stopped while it was written on Baileys: it answers a `409` with no `code` that says it may or may not have been published, so check your status before posting it again (a retry with the same `Idempotency-Key` answers `IDEMPOTENCY_OUTCOME_UNKNOWN`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`IDEMPOTENCY_KEY_REUSED`: the Idempotency-Key was already used with a different route or body.",
             "content": {
               "application/json": {
                 "schema": {
@@ -15848,7 +15926,7 @@
             }
           },
           "503": {
-            "description": "On Baileys, WhatsApp can answer the post with a 503: it rate-limited the request (code 429: nothing was posted) or timed out a query the post awaits (code 408: the outcome is not proven, so the post may have been published). The post also answers 503 when the connection closes before it is written (nothing was posted).",
+            "description": "On Baileys, WhatsApp can answer the post with a 503: it rate-limited the request (code 429: nothing was posted, and a keyed post frees its `Idempotency-Key`) or timed out a query the post awaits (code 408: the outcome is not proven, so the post may have been published, and a keyed post keeps its `Idempotency-Key` taken). The post also answers 503 when the connection closes before it is written (nothing was posted, and a keyed post frees its `Idempotency-Key`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -15872,6 +15950,15 @@
             "name": "sessionId",
             "required": true,
             "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional. Makes the send safe to retry: within 24 hours, a retry with the same key and body replays the first response (marked `Idempotent-Replayed: true`) instead of sending again. 1-255 visible ASCII characters, unique per session and API key. While the first request runs a retry gets 409 `IDEMPOTENCY_KEY_IN_PROGRESS`; after a failure that may have sent the message it gets 409 `IDEMPOTENCY_OUTCOME_UNKNOWN`. A 4xx or 501 refusal, or a 503 the database answered, before the engine call frees the key. Errors from an engine send keep it taken whatever their HTTP status, including 409, unless the engine proves that nothing was sent: a transport failure or a not-ready 409 before the message was handed over (the session not ready, WhatsApp Web reloading its page, or a Baileys connection replaced or stopped meanwhile), a WhatsApp rate limit, media it could not fetch, a sticker it could not read or convert (on whatsapp-web.js, one that is neither an image nor a video, or a video its host could not convert), a quoted, replied-to or forwarded message it does not hold (on Baileys, or holds under another chat), a send the engine cannot make (a 501), or, on Baileys, a preview image it could not read, a media upload that WhatsApp's media host refused, or a recipient WhatsApp reports as not registered.",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -15939,7 +16026,7 @@
             }
           },
           "409": {
-            "description": "The session is not connected: an engine exists for it but is not `ready`, meaning disconnected, reconnecting, or still initializing, so the post never reached WhatsApp. Wait for `ready` and retry. On whatsapp-web.js, WhatsApp Web periodically reloads its own page and the engine re-injects into it: a post made until it has answers a `409` naming the reload, with `code` `ENGINE_PAGE_RELOADING` and `retryAfterSeconds`, and was not posted. A post cut short while it ran is the exception, by a reload on whatsapp-web.js or by a connection replaced or stopped while it was written on Baileys: it answers a `409` with no `code` that says it may or may not have been published, so check your status before posting it again.",
+            "description": "The session is not connected: an engine exists for it but is not `ready`, meaning disconnected, reconnecting, or still initializing, so the post never reached WhatsApp. Wait for `ready` and retry. On whatsapp-web.js, WhatsApp Web periodically reloads its own page and the engine re-injects into it: a post made until it has answers a `409` naming the reload, with `code` `ENGINE_PAGE_RELOADING` and `retryAfterSeconds`, and was not posted. A post cut short while it ran is the exception, by a reload on whatsapp-web.js or by a connection replaced or stopped while it was written on Baileys: it answers a `409` with no `code` that says it may or may not have been published, so check your status before posting it again (a retry with the same `Idempotency-Key` answers `IDEMPOTENCY_OUTCOME_UNKNOWN`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -15958,8 +16045,18 @@
               }
             }
           },
+          "422": {
+            "description": "`IDEMPOTENCY_KEY_REUSED`: the Idempotency-Key was already used with a different route or body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "503": {
-            "description": "The session routes its `url` fetches through an egress proxy, and the fetch failed or timed out before any response arrived, so the request was not carried out. The proxy or the target behind it may be at fault; the gateway cannot tell which. Retryable, but a `503` that persists while the proxy works points at the `url`. Without a session proxy the same failure answers `400`. On Baileys, WhatsApp can answer the post with a 503: it rate-limited the request (code 429: nothing was posted) or timed out a query the post awaits (code 408: the outcome is not proven, so the post may have been published). The post also answers 503 when the connection closes before it is written (nothing was posted).",
+            "description": "The session routes its `url` fetches through an egress proxy, and the fetch failed or timed out before any response arrived, so the request was not carried out. The proxy or the target behind it may be at fault; the gateway cannot tell which. Retryable, but a `503` that persists while the proxy works points at the `url`. Without a session proxy the same failure answers `400`. On Baileys, WhatsApp can answer the post with a 503: it rate-limited the request (code 429: nothing was posted, and a keyed post frees its `Idempotency-Key`) or timed out a query the post awaits (code 408: the outcome is not proven, so the post may have been published, and a keyed post keeps its `Idempotency-Key` taken). The post also answers 503 when the connection closes before it is written (nothing was posted, and a keyed post frees its `Idempotency-Key`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -15983,6 +16080,15 @@
             "name": "sessionId",
             "required": true,
             "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional. Makes the send safe to retry: within 24 hours, a retry with the same key and body replays the first response (marked `Idempotent-Replayed: true`) instead of sending again. 1-255 visible ASCII characters, unique per session and API key. While the first request runs a retry gets 409 `IDEMPOTENCY_KEY_IN_PROGRESS`; after a failure that may have sent the message it gets 409 `IDEMPOTENCY_OUTCOME_UNKNOWN`. A 4xx or 501 refusal, or a 503 the database answered, before the engine call frees the key. Errors from an engine send keep it taken whatever their HTTP status, including 409, unless the engine proves that nothing was sent: a transport failure or a not-ready 409 before the message was handed over (the session not ready, WhatsApp Web reloading its page, or a Baileys connection replaced or stopped meanwhile), a WhatsApp rate limit, media it could not fetch, a sticker it could not read or convert (on whatsapp-web.js, one that is neither an image nor a video, or a video its host could not convert), a quoted, replied-to or forwarded message it does not hold (on Baileys, or holds under another chat), a send the engine cannot make (a 501), or, on Baileys, a preview image it could not read, a media upload that WhatsApp's media host refused, or a recipient WhatsApp reports as not registered.",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -16050,7 +16156,7 @@
             }
           },
           "409": {
-            "description": "The session is not connected: an engine exists for it but is not `ready`, meaning disconnected, reconnecting, or still initializing, so the post never reached WhatsApp. Wait for `ready` and retry. On whatsapp-web.js, WhatsApp Web periodically reloads its own page and the engine re-injects into it: a post made until it has answers a `409` naming the reload, with `code` `ENGINE_PAGE_RELOADING` and `retryAfterSeconds`, and was not posted. A post cut short while it ran is the exception, by a reload on whatsapp-web.js or by a connection replaced or stopped while it was written on Baileys: it answers a `409` with no `code` that says it may or may not have been published, so check your status before posting it again.",
+            "description": "The session is not connected: an engine exists for it but is not `ready`, meaning disconnected, reconnecting, or still initializing, so the post never reached WhatsApp. Wait for `ready` and retry. On whatsapp-web.js, WhatsApp Web periodically reloads its own page and the engine re-injects into it: a post made until it has answers a `409` naming the reload, with `code` `ENGINE_PAGE_RELOADING` and `retryAfterSeconds`, and was not posted. A post cut short while it ran is the exception, by a reload on whatsapp-web.js or by a connection replaced or stopped while it was written on Baileys: it answers a `409` with no `code` that says it may or may not have been published, so check your status before posting it again (a retry with the same `Idempotency-Key` answers `IDEMPOTENCY_OUTCOME_UNKNOWN`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -16069,8 +16175,18 @@
               }
             }
           },
+          "422": {
+            "description": "`IDEMPOTENCY_KEY_REUSED`: the Idempotency-Key was already used with a different route or body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "503": {
-            "description": "The session routes its `url` fetches through an egress proxy, and the fetch failed or timed out before any response arrived, so the request was not carried out. The proxy or the target behind it may be at fault; the gateway cannot tell which. Retryable, but a `503` that persists while the proxy works points at the `url`. Without a session proxy the same failure answers `400`. On Baileys, WhatsApp can answer the post with a 503: it rate-limited the request (code 429: nothing was posted) or timed out a query the post awaits (code 408: the outcome is not proven, so the post may have been published). The post also answers 503 when the connection closes before it is written (nothing was posted).",
+            "description": "The session routes its `url` fetches through an egress proxy, and the fetch failed or timed out before any response arrived, so the request was not carried out. The proxy or the target behind it may be at fault; the gateway cannot tell which. Retryable, but a `503` that persists while the proxy works points at the `url`. Without a session proxy the same failure answers `400`. On Baileys, WhatsApp can answer the post with a 503: it rate-limited the request (code 429: nothing was posted, and a keyed post frees its `Idempotency-Key`) or timed out a query the post awaits (code 408: the outcome is not proven, so the post may have been published, and a keyed post keeps its `Idempotency-Key` taken). The post also answers 503 when the connection closes before it is written (nothing was posted, and a keyed post frees its `Idempotency-Key`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -16094,6 +16210,15 @@
             "name": "sessionId",
             "required": true,
             "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional. Makes the send safe to retry: within 24 hours, a retry with the same key and body replays the first response (marked `Idempotent-Replayed: true`) instead of sending again. 1-255 visible ASCII characters, unique per session and API key. While the first request runs a retry gets 409 `IDEMPOTENCY_KEY_IN_PROGRESS`; after a failure that may have sent the message it gets 409 `IDEMPOTENCY_OUTCOME_UNKNOWN`. A 4xx or 501 refusal, or a 503 the database answered, before the engine call frees the key. Errors from an engine send keep it taken whatever their HTTP status, including 409, unless the engine proves that nothing was sent: a transport failure or a not-ready 409 before the message was handed over (the session not ready, WhatsApp Web reloading its page, or a Baileys connection replaced or stopped meanwhile), a WhatsApp rate limit, media it could not fetch, a sticker it could not read or convert (on whatsapp-web.js, one that is neither an image nor a video, or a video its host could not convert), a quoted, replied-to or forwarded message it does not hold (on Baileys, or holds under another chat), a send the engine cannot make (a 501), or, on Baileys, a preview image it could not read, a media upload that WhatsApp's media host refused, or a recipient WhatsApp reports as not registered.",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -16161,7 +16286,7 @@
             }
           },
           "409": {
-            "description": "The session is not connected: an engine exists for it but is not `ready`, meaning disconnected, reconnecting, or still initializing, so the post never reached WhatsApp. Wait for `ready` and retry. On whatsapp-web.js, WhatsApp Web periodically reloads its own page and the engine re-injects into it: a post made until it has answers a `409` naming the reload, with `code` `ENGINE_PAGE_RELOADING` and `retryAfterSeconds`, and was not posted. A post cut short while it ran is the exception, by a reload on whatsapp-web.js or by a connection replaced or stopped while it was written on Baileys: it answers a `409` with no `code` that says it may or may not have been published, so check your status before posting it again.",
+            "description": "The session is not connected: an engine exists for it but is not `ready`, meaning disconnected, reconnecting, or still initializing, so the post never reached WhatsApp. Wait for `ready` and retry. On whatsapp-web.js, WhatsApp Web periodically reloads its own page and the engine re-injects into it: a post made until it has answers a `409` naming the reload, with `code` `ENGINE_PAGE_RELOADING` and `retryAfterSeconds`, and was not posted. A post cut short while it ran is the exception, by a reload on whatsapp-web.js or by a connection replaced or stopped while it was written on Baileys: it answers a `409` with no `code` that says it may or may not have been published, so check your status before posting it again (a retry with the same `Idempotency-Key` answers `IDEMPOTENCY_OUTCOME_UNKNOWN`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -16180,8 +16305,18 @@
               }
             }
           },
+          "422": {
+            "description": "`IDEMPOTENCY_KEY_REUSED`: the Idempotency-Key was already used with a different route or body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "503": {
-            "description": "The session routes its `url` fetches through an egress proxy, and the fetch failed or timed out before any response arrived, so the request was not carried out. The proxy or the target behind it may be at fault; the gateway cannot tell which. Retryable, but a `503` that persists while the proxy works points at the `url`. Without a session proxy the same failure answers `400`. On Baileys, WhatsApp can answer the post with a 503: it rate-limited the request (code 429: nothing was posted) or timed out a query the post awaits (code 408: the outcome is not proven, so the post may have been published). The post also answers 503 when the connection closes before it is written (nothing was posted).",
+            "description": "The session routes its `url` fetches through an egress proxy, and the fetch failed or timed out before any response arrived, so the request was not carried out. The proxy or the target behind it may be at fault; the gateway cannot tell which. Retryable, but a `503` that persists while the proxy works points at the `url`. Without a session proxy the same failure answers `400`. On Baileys, WhatsApp can answer the post with a 503: it rate-limited the request (code 429: nothing was posted, and a keyed post frees its `Idempotency-Key`) or timed out a query the post awaits (code 408: the outcome is not proven, so the post may have been published, and a keyed post keeps its `Idempotency-Key` taken). The post also answers 503 when the connection closes before it is written (nothing was posted, and a keyed post frees its `Idempotency-Key`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -16508,7 +16643,7 @@
             }
           },
           "503": {
-            "description": "WhatsApp did not answer the catalog query within the request budget, or rate-limited it. For some business accounts WhatsApp never answers it, so a retry may not help.",
+            "description": "The catalog read got no answer within the request budget, was rate-limited, or could not reach graph.facebook.com. For some accounts WhatsApp never answers, so a retry may not help.",
             "content": {
               "application/json": {
                 "schema": {
@@ -16631,7 +16766,7 @@
             }
           },
           "503": {
-            "description": "WhatsApp did not answer the catalog query within the request budget, or rate-limited it. For some business accounts WhatsApp never answers it, so a retry may not help.",
+            "description": "The catalog read got no answer within the request budget, was rate-limited, or could not reach graph.facebook.com. For some accounts WhatsApp never answers, so a retry may not help.",
             "content": {
               "application/json": {
                 "schema": {
@@ -16730,7 +16865,7 @@
             }
           },
           "503": {
-            "description": "WhatsApp did not answer the catalog query within the request budget, or rate-limited it. For some business accounts WhatsApp never answers it, so a retry may not help.",
+            "description": "The catalog read got no answer within the request budget, was rate-limited, or could not reach graph.facebook.com. For some accounts WhatsApp never answers, so a retry may not help.",
             "content": {
               "application/json": {
                 "schema": {
@@ -16841,7 +16976,7 @@
             }
           },
           "503": {
-            "description": "WhatsApp did not answer the catalog query within the request budget, or rate-limited it. For some business accounts WhatsApp never answers it, so a retry may not help. Baileys could not complete the recipient lookup within the request budget. On send routes, no message was handed to WhatsApp for this lookup failure. On Baileys, also when WhatsApp rate-limits the request (code 429: nothing was sent, and a keyed send frees its `Idempotency-Key`), times out a query it awaits (code 408: the outcome is not proven, and a keyed send keeps its `Idempotency-Key` taken), or the connection closes before the message is written (nothing was sent, and a keyed send frees its `Idempotency-Key`).",
+            "description": "The catalog read got no answer within the request budget, was rate-limited, or could not reach graph.facebook.com. For some accounts WhatsApp never answers, so a retry may not help. Baileys could not complete the recipient lookup within the request budget. On send routes, no message was handed to WhatsApp for this lookup failure. On Baileys, also when WhatsApp rate-limits the request (code 429: nothing was sent, and a keyed send frees its `Idempotency-Key`), times out a query it awaits (code 408: the outcome is not proven, and a keyed send keeps its `Idempotency-Key` taken), or the connection closes before the message is written (nothing was sent, and a keyed send frees its `Idempotency-Key`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -17489,6 +17624,26 @@
           },
           "409": {
             "description": "The plugin is being uninstalled; nothing was changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "A write that points a net.allowConfigHosts key at another origin first clears the secrets the plugin's instances inherit from it, and that step failed; nothing was changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database could not serve that step, or on SQLite another database transaction stayed open for 10 s; nothing was changed, retry",
             "content": {
               "application/json": {
                 "schema": {
@@ -18559,6 +18714,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "The database could not serve the binding of the new instance; its row is deleted again, and the message says whether it was.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "tags": [
@@ -18766,7 +18931,17 @@
             }
           },
           "409": {
-            "description": "The body changes config while the plugin is not loaded. Nothing is written; a body without config still applies enabled and sessionScope.",
+            "description": "The plugin is installed but not loaded with the sessions it runs on or its config recorded, or the body changes config while the plugin is not loaded. Nothing is written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database could not serve the binding of the change; the row is written back as it was read when it can (takeovers a move handed back stay handed back), and the message says whether it was.",
             "content": {
               "application/json": {
                 "schema": {
@@ -18834,8 +19009,18 @@
               }
             }
           },
+          "409": {
+            "description": "The plugin is installed but not loaded with the sessions it runs on or its config recorded. Nothing is deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "503": {
-            "description": "On SQLite, another database transaction stayed open for 10 s; nothing was deleted, so retry.",
+            "description": "On SQLite, another database transaction stayed open for 10 s, or the database could not serve the teardown of the binding; the instance is put back when it can (takeovers it handed back stay handed back), and the message says whether it was.",
             "content": {
               "application/json": {
                 "schema": {
@@ -19119,8 +19304,8 @@
   },
   "info": {
     "title": "OpenWA API",
-    "description": "Open Source WhatsApp API Gateway - Free, Self-Hosted HTTP API\n\n**Gateway-wide responses.** Three statuses are returned by middleware before routing, so any operation can emit them:\n\n- `415 Unsupported Media Type` — the request body carries a `Content-Encoding` other than `identity`. The aggregate in-flight body cap counts wire bytes, so a compressed body would be admitted on its compressed size and then inflated past the memory it is meant to bound. Send the body uncompressed.\n- `413 Payload Too Large`: the declared `Content-Length` is more than the gateway could hold in flight for this caller even when idle. The body is not read; retrying it unchanged cannot succeed.\n- `503 Service Unavailable` with `Retry-After` — the gateway already has too much request body data in flight (the body is not read; retry after the given delay), or, without `Retry-After`, shutdown teardown has begun: every route except `/api/health` and `/api/health/*` then answers it with `Connection: close`.\n\nEvery operation that takes an API key can also answer `429 Too Many Requests` (the per-IP rate-limit windows; with send pacing on, a send can also be refused with `code: SEND_PACING_LIMITED` and `retryAfterSeconds`) and `500 Internal Server Error` (an unexpected failure, or `code: ENGINE_PAGE_ERROR` when WhatsApp Web threw inside the page during a whatsapp-web.js send or status post). Error bodies follow the `ErrorResponse` schema.",
-    "version": "0.34.0",
+    "description": "Open Source WhatsApp API Gateway - Free, Self-Hosted HTTP API\n\n**Gateway-wide responses.** Three statuses are returned by middleware before routing, so any operation can emit them:\n\n- `415 Unsupported Media Type` — the request body carries a `Content-Encoding` other than `identity`. The aggregate in-flight body cap counts wire bytes, so a compressed body would be admitted on its compressed size and then inflated past the memory it is meant to bound. Send the body uncompressed.\n- `413 Payload Too Large`: the declared `Content-Length` is more than the gateway could hold in flight for this caller even when idle, exceeds `Number.MAX_SAFE_INTEGER`, or is non-canonical/unparseable without `Transfer-Encoding`. The body is not read; retrying it unchanged cannot succeed.\n- `503 Service Unavailable` with `Retry-After` — the gateway already has too much request body data in flight (the body is not read; retry after the given delay), or, without `Retry-After`, shutdown teardown has begun: every route except `/api/health` and `/api/health/*` then answers it with `Connection: close`.\n\nEvery operation that takes an API key can also answer `429 Too Many Requests` (the per-IP rate-limit windows; with send pacing or quiet hours set, a send can also be refused with `code: SEND_PACING_LIMITED`, the refusing rule in `reason`, and `retryAfterSeconds`) and `500 Internal Server Error` (an unexpected failure, or `code: ENGINE_PAGE_ERROR` when WhatsApp Web threw inside the page during a whatsapp-web.js send or status post). Error bodies follow the `ErrorResponse` schema.",
+    "version": "0.41.5",
     "contact": {
       "name": "OpenWA",
       "url": "https://github.com/rmyndharis/OpenWA",
@@ -19402,6 +19587,7 @@
               "192.168.1.1",
               "10.0.0.0/8"
             ],
+            "maxItems": 2000,
             "type": "array",
             "items": {
               "type": "string"
@@ -19413,6 +19599,7 @@
               "0a941dac-a965-45e7-b318-74ae8be134f0",
               "8f3c2b1a-9d4e-4c7a-8b2f-1e6d5a4c3b2a"
             ],
+            "maxItems": 2000,
             "type": "array",
             "items": {
               "type": "string"
@@ -19771,12 +19958,14 @@
             ]
           },
           "allowedIps": {
+            "maxItems": 2000,
             "type": "array",
             "items": {
               "type": "string"
             }
           },
           "allowedSessions": {
+            "maxItems": 2000,
             "type": "array",
             "items": {
               "type": "string"
@@ -20060,7 +20249,7 @@
           },
           "config": {
             "type": "object",
-            "description": "Session configuration. Only four keys are read: autoRejectCalls (boolean, default false, Baileys engine only) rejects incoming calls as soon as they ring, and the call.received event is still emitted first; maxReconnectAttempts (0-20, default unlimited) caps consecutive reconnects (the count restarts once the session has stayed READY for 5 minutes); reconnectBaseDelay (1000-300000 ms, default 5000) sets the backoff base, both for the gateway's own reconnect only (on Baileys the engine retries a transient drop itself, with a fixed backoff and no cap); and linkPreview (boolean, default unset) is the link preview of a send-text or send-template that sets neither linkPreview nor customLinkPreview. Anything else is stored but ignored, up to 16384 bytes for the whole object serialised as JSON (a larger one is refused with 400). All four can be changed later with PATCH /api/sessions/{sessionId}/config without a restart: autoRejectCalls applies from the next incoming call, linkPreview from the next send, the two reconnect settings from the next session start.",
+            "description": "Session configuration. Only five keys are read: autoRejectCalls (boolean, default false, Baileys engine only) rejects incoming calls as soon as they ring, and the call.received event is still emitted first; maxReconnectAttempts (0-20, default unlimited) caps consecutive reconnects (the count restarts once the session has stayed READY for 5 minutes); reconnectBaseDelay (1000-300000 ms, default 5000) sets the backoff base, both for the gateway's own reconnect only (on Baileys the engine retries a transient drop itself, with a fixed backoff and no cap); linkPreview (boolean, default unset) is the link preview of a send-text or send-template that sets neither linkPreview nor customLinkPreview; and quietHours (false, or { start, end, timeZone? } in whole hours 0-23 with start != end and an IANA zone) is the session's own quiet hours, overriding SEND_QUIET_HOURS. Anything else is stored but ignored, up to 16384 bytes for the whole object serialised as JSON (a larger one is refused with 400). All five can be changed later with PATCH /api/sessions/{sessionId}/config without a restart: autoRejectCalls applies from the next incoming call, linkPreview and quietHours from the next send, the two reconnect settings from the next session start.",
             "example": {
               "autoRejectCalls": false,
               "maxReconnectAttempts": 5,
@@ -20208,6 +20397,34 @@
           "engineLoaded"
         ]
       },
+      "QuietHoursSettingDto": {
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "integer",
+            "description": "Local hour the window starts, inclusive (0-23)",
+            "minimum": 0,
+            "maximum": 23,
+            "example": 22
+          },
+          "end": {
+            "type": "integer",
+            "description": "Local hour the window ends, exclusive (0-23, not equal to start). A window may wrap midnight.",
+            "minimum": 0,
+            "maximum": 23,
+            "example": 7
+          },
+          "timeZone": {
+            "type": "string",
+            "description": "IANA time zone the hours are read in. Defaults to SEND_QUIET_HOURS_TZ, or UTC when that is unset.",
+            "example": "Asia/Riyadh"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ]
+      },
       "SessionConfigResponseDto": {
         "type": "object",
         "properties": {
@@ -20232,13 +20449,29 @@
             "description": "Link preview default of a `send-text` or `send-template` that sets none; `null` means the engine's own default (a preview on whatsapp-web.js, none on Baileys)",
             "example": false,
             "nullable": true
+          },
+          "quietHours": {
+            "description": "This session's own quiet hours: a window, `false` for none, or `null` when it follows `SEND_QUIET_HOURS`",
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/QuietHoursSettingDto"
+              },
+              {
+                "type": "boolean",
+                "enum": [
+                  false
+                ]
+              }
+            ]
           }
         },
         "required": [
           "autoRejectCalls",
           "maxReconnectAttempts",
           "reconnectBaseDelay",
-          "linkPreview"
+          "linkPreview",
+          "quietHours"
         ]
       },
       "UpdateSessionConfigDto": {
@@ -20271,6 +20504,21 @@
             "description": "Link preview for a send-text or send-template that sets neither `linkPreview` nor `customLinkPreview`; a value in the request always wins. `false` sends without a preview on both engines. `true` asks for one: on whatsapp-web.js that is already the default, on Baileys it makes the gateway fetch the page before every such send. Send `null` to go back to the engine's default. Takes effect from the next send, and the session is not restarted.",
             "example": false,
             "nullable": true
+          },
+          "quietHours": {
+            "description": "Quiet hours of this session: every send is refused with `429 SEND_PACING_LIMITED` while the local time is inside the window, and `retryAfterSeconds` counts to its end. An object sets a window of its own, `false` turns quiet hours off for this session even when `SEND_QUIET_HOURS` sets them, and `null` goes back to `SEND_QUIET_HOURS`. Takes effect from the next send, and the session is not restarted.",
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/QuietHoursSettingDto"
+              },
+              {
+                "type": "boolean",
+                "enum": [
+                  false
+                ]
+              }
+            ]
           }
         }
       },
@@ -20526,7 +20774,7 @@
             "example": "1234567890@c.us"
           },
           "messageIds": {
-            "description": "Specific message IDs to mark read. Baileys acknowledges individual messages, so without this only the newest received message the engine still holds in memory gets a receipt — a burst leaves its earlier messages unread forever, and a restarted session has no message to acknowledge at all. Callers that persist inbound message IDs should send them here. Ignored by whatsapp-web.js, whose own sendSeen is chat-level.",
+            "description": "Specific message IDs to mark read. Baileys acknowledges individual messages, so without this only the newest received message gets a receipt (the one the engine holds in memory, else the newest received one the gateway stored): a burst leaves its earlier messages unread forever. Callers that persist inbound message IDs should send them here. Ignored by whatsapp-web.js, whose own sendSeen is chat-level.",
             "maxItems": 100,
             "minItems": 1,
             "example": [
@@ -20916,7 +21164,7 @@
               "session.status"
             ],
             "minItems": 1,
-            "maxItems": 27,
+            "maxItems": 28,
             "items": {
               "type": "string",
               "enum": [
@@ -20938,6 +21186,7 @@
                 "presence.update",
                 "event.response",
                 "poll.vote",
+                "chat.update",
                 "group.join",
                 "group.leave",
                 "group.update",
@@ -21037,6 +21286,7 @@
                 "presence.update",
                 "event.response",
                 "poll.vote",
+                "chat.update",
                 "group.join",
                 "group.leave",
                 "group.update",
@@ -21118,7 +21368,7 @@
             "type": "array",
             "description": "Event types to subscribe to. '*' subscribes to all events except `message.receipt`, which must be named explicitly.",
             "minItems": 1,
-            "maxItems": 27,
+            "maxItems": 28,
             "items": {
               "type": "string",
               "enum": [
@@ -21140,6 +21390,7 @@
                 "presence.update",
                 "event.response",
                 "poll.vote",
+                "chat.update",
                 "group.join",
                 "group.leave",
                 "group.update",
@@ -21356,12 +21607,12 @@
           },
           "skipped": {
             "type": "number",
-            "description": "Selected rows not replayed: a hook cancelled the replay, or the row or its webhook changed during the call. Rows of a removed, disabled or unsubscribed webhook are left out before the batch and not counted.",
+            "description": "Selected rows not replayed: a hook cancelled the replay, or the row or its webhook changed during the call. Also a row whose message has a delete or an edit still waiting to be stored: left as it is and not counted in `remaining`. Rows of a removed, disabled or unsubscribed webhook are left out before the batch and not counted.",
             "example": 0
           },
           "remaining": {
             "type": "number",
-            "description": "Rows the redrive would still take after this call: replayable, in scope, with an active webhook subscribed to the event.",
+            "description": "Rows the redrive would still take after this call: replayable, in scope, with an active webhook subscribed to the event. Not counting rows skipped because their message has a change still waiting to be stored; once it is stored, an announced revoke (`message.revoked`) leaves such a row with no event data, while a delete through the API or an edit may keep a changed copy (`replayable: true`).",
             "example": 0
           }
         },
@@ -21802,7 +22053,7 @@
           },
           "filename": {
             "type": "string",
-            "description": "Filename for the media. Only rendered on document sends — defaults to 'file' when omitted (a URL-based document send on whatsapp-web.js first derives the URL basename)",
+            "description": "Filename for the media. Only rendered on document sends. When omitted, a document sent by URL is named after the last part of the URL path, any other one 'file'",
             "example": "image.jpg",
             "maxLength": 255
           },
@@ -21935,7 +22186,7 @@
           },
           "filename": {
             "type": "string",
-            "description": "Filename for the media. Only rendered on document sends — defaults to 'file' when omitted (a URL-based document send on whatsapp-web.js first derives the URL basename)",
+            "description": "Filename for the media. Only rendered on document sends. When omitted, a document sent by URL is named after the last part of the URL path, any other one 'file'",
             "example": "image.jpg",
             "maxLength": 255
           },
@@ -22239,6 +22490,16 @@
           "message": {
             "type": "string",
             "example": "The number is not registered on WhatsApp"
+          },
+          "reason": {
+            "type": "string",
+            "description": "With `SEND_PACING_LIMITED`: the rule that refused the send, `daily_cap`, `cold_daily_cap`, `breaker_open` or `quiet_hours`. Later releases can add rules.",
+            "example": "daily_cap"
+          },
+          "retryAfterSeconds": {
+            "type": "integer",
+            "description": "With `SEND_PACING_LIMITED`: seconds until the session accepts sends again, counted from when this message was refused.",
+            "example": 34521
           }
         },
         "required": [
@@ -22745,6 +23006,11 @@
           },
           "media": {
             "$ref": "#/components/schemas/ChatHistoryMediaDto"
+          },
+          "hdCopyOf": {
+            "type": "string",
+            "description": "Set on a copy of a photo or video, in HD, in another encoding or in the original quality: the id of the message it copies.",
+            "example": "false_628123456789@c.us_3EB0123456789"
           },
           "quotedMessage": {
             "$ref": "#/components/schemas/ChatHistoryQuotedMessageDto"
@@ -24392,6 +24658,12 @@
               "type": "object"
             }
           },
+          "messageBatchResults": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
           "templates": {
             "type": "array",
             "items": {
@@ -24463,6 +24735,12 @@
             "items": {
               "type": "object"
             }
+          },
+          "pacingChatSpellings": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
           }
         },
         "required": [
@@ -24470,6 +24748,7 @@
           "webhooks",
           "messages",
           "messageBatches",
+          "messageBatchResults",
           "templates",
           "baileysStoredMessages",
           "lidMappings",
@@ -24481,7 +24760,8 @@
           "webhookOutboxEvents",
           "integrationDeliveryFailures",
           "statusUpdates",
-          "automationRules"
+          "automationRules",
+          "pacingChatSpellings"
         ]
       },
       "TableCountsDto": {
@@ -24500,6 +24780,10 @@
             "example": 1024
           },
           "messageBatches": {
+            "type": "number",
+            "example": 0
+          },
+          "messageBatchResults": {
             "type": "number",
             "example": 0
           },
@@ -24550,6 +24834,10 @@
           "automationRules": {
             "type": "number",
             "example": 2
+          },
+          "pacingChatSpellings": {
+            "type": "number",
+            "example": 3
           }
         },
         "required": [
@@ -24557,6 +24845,7 @@
           "webhooks",
           "messages",
           "messageBatches",
+          "messageBatchResults",
           "templates",
           "baileysStoredMessages",
           "lidMappings",
@@ -24568,7 +24857,8 @@
           "webhookOutboxEvents",
           "integrationDeliveryFailures",
           "statusUpdates",
-          "automationRules"
+          "automationRules",
+          "pacingChatSpellings"
         ]
       },
       "OmittedInlineMediaDto": {
@@ -24645,7 +24935,7 @@
         "properties": {
           "tables": {
             "type": "object",
-            "description": "Every one of the 16 migration tables is emptied before the restore runs, so a key omitted here is restored EMPTY rather than left untouched. Post the whole GET /api/infra/export-data payload, not a hand-built subset.",
+            "description": "Every one of the 18 migration tables is emptied before the restore runs, so a key omitted here is restored EMPTY rather than left untouched. Post the whole GET /api/infra/export-data payload, not a hand-built subset.",
             "properties": {
               "sessions": {
                 "type": "array"
@@ -24657,6 +24947,9 @@
                 "type": "array"
               },
               "messageBatches": {
+                "type": "array"
+              },
+              "messageBatchResults": {
                 "type": "array"
               },
               "templates": {
@@ -24693,6 +24986,9 @@
                 "type": "array"
               },
               "automationRules": {
+                "type": "array"
+              },
+              "pacingChatSpellings": {
                 "type": "array"
               }
             }
@@ -25818,6 +26114,18 @@
           "success"
         ]
       },
+      "AddLabelDto": {
+        "type": "object",
+        "properties": {
+          "labelId": {
+            "type": "string",
+            "description": "Label ID to add to the chat"
+          }
+        },
+        "required": [
+          "labelId"
+        ]
+      },
       "ChannelDto": {
         "type": "object",
         "properties": {
@@ -25970,6 +26278,19 @@
         },
         "required": [
           "newOwnerId"
+        ]
+      },
+      "SubscribeChannelDto": {
+        "type": "object",
+        "properties": {
+          "inviteCode": {
+            "type": "string",
+            "description": "Channel invite code (from channel link)",
+            "example": "ABC123xyz"
+          }
+        },
+        "required": [
+          "inviteCode"
         ]
       },
       "OverviewSessionsDto": {
@@ -27452,7 +27773,11 @@
           },
           "code": {
             "type": "string",
-            "description": "A stable machine-readable reason, on some errors only: SESSION_NAME_TEARDOWN_PENDING (409), SESSION_STOP_INCOMPLETE, SESSION_LOGOUT_INCOMPLETE and SESSION_FORCE_KILL_INCOMPLETE (502), SEND_PACING_LIMITED (429), ENGINE_PAGE_ERROR (500, whatsapp-web.js: WhatsApp Web threw inside the page during a send or status post), ENGINE_PAGE_RELOADING (409, whatsapp-web.js: WhatsApp Web is reloading its page; the request is safe to repeat, except that a repeated channel delete or unsubscription that the first attempt had already applied answers 403), IMPORT_ALREADY_RUNNING, EXPORT_IN_PROGRESS, IMPORT_WOULD_ORPHAN_ENGINES, IMPORT_NESTED_TRANSACTION, RESTART_DATABASE_NOT_STARTED and RESTART_ALREADY_RUNNING (409), IMPORT_TOO_LARGE (413), EXPORT_TIMED_OUT, EXPORT_STOPPED and IMPORT_STOPPED (503), EXPORT_NO_ROOM_FOR_SNAPSHOT (507), IDEMPOTENCY_KEY_INVALID (400), IDEMPOTENCY_KEY_REUSED (422), IDEMPOTENCY_KEY_IN_PROGRESS and IDEMPOTENCY_OUTCOME_UNKNOWN (409), ALBUM_PARTIALLY_SENT (409, send-album: the album failed after its header went out; do not resend it whole), POLL_OPTION_NOT_FOUND (400, whatsapp-web.js vote-poll)."
+            "description": "A stable machine-readable reason, on some errors only: SESSION_NAME_TEARDOWN_PENDING, SESSION_CREDENTIALS_ON_OTHER_NODE and SESSION_CREDENTIALS_SUPERSEDED (409), SESSION_STOP_INCOMPLETE, SESSION_LOGOUT_INCOMPLETE and SESSION_FORCE_KILL_INCOMPLETE (502), SEND_PACING_LIMITED (429), ENGINE_PAGE_ERROR (500, whatsapp-web.js: WhatsApp Web threw inside the page during a send or status post), ENGINE_PAGE_RELOADING (409, whatsapp-web.js: WhatsApp Web is reloading its page; the request is safe to repeat, except that a repeated channel delete or unsubscription that the first attempt had already applied answers 403), IMPORT_ALREADY_RUNNING, EXPORT_IN_PROGRESS, IMPORT_WOULD_ORPHAN_ENGINES, IMPORT_NESTED_TRANSACTION, IMPORT_SESSION_DELETE_RUNNING, RESTART_DATABASE_NOT_STARTED and RESTART_ALREADY_RUNNING (409), IMPORT_TOO_LARGE (413), EXPORT_STOPPED and IMPORT_STOPPED (503), EXPORT_NO_ROOM_FOR_SNAPSHOT (507), IDEMPOTENCY_KEY_INVALID (400), IDEMPOTENCY_KEY_REUSED (422), IDEMPOTENCY_KEY_IN_PROGRESS and IDEMPOTENCY_OUTCOME_UNKNOWN (409), ALBUM_PARTIALLY_SENT (409, send-album: the album failed after its header went out; do not resend it whole), POLL_OPTION_NOT_FOUND (400, whatsapp-web.js vote-poll)."
+          },
+          "reason": {
+            "type": "string",
+            "description": "With SEND_PACING_LIMITED: the send pacing rule that refused the send, daily_cap, cold_daily_cap, breaker_open or quiet_hours. Later releases can add rules."
           },
           "retryAfterSeconds": {
             "type": "integer",

@@ -354,10 +354,16 @@ for (const [name, attrs, type] of [
       creds.me = { id: 'fixture@s.whatsapp.net', name: 'fixture' };
       const acks = collectAcks(server);
       const upserts = collectUpserts(sock);
+      // An unkeyed call locks every chat's key at once and warns, so the status message waits for the whole
+      // message pipeline: it is taken under the status room's key, as the library's own handler takes a chat's.
+      const mutexKeys = [];
+      const lock = sock.messageMutex.mutex;
+      sock.messageMutex.mutex = (...args) => (mutexKeys.push(args[0]), lock(...args));
       deliver(sock.ws, await postedStatus('fixture status', attrs));
       await until(() => acks.length > 0, 'the ack');
       await until(() => upserts.length > 0, 'the status message');
       await settle();
+      assert.deepEqual(mutexKeys, ['status@broadcast']);
       assert.deepEqual(
         acks.map(ack => ack.attrs),
         [POSTED_ACK],
@@ -377,6 +383,91 @@ for (const [name, attrs, type] of [
       assert.equal(errors.length, 0);
     },
   );
+// The poster's other address is learned under handleMessage's lock for that address, and stored and migrated only when
+// the store holds another pairing. It is read from the store alone: a status is never retried, so a lookup with
+// WhatsApp that fails must not cost it. A PN-addressed status carries the number in `participant`, the lid in
+// `participant_lid`.
+const POSTER_PN = '5511999999999@s.whatsapp.net';
+const NEW_PN = '5511888888888@s.whatsapp.net';
+function pnAddressed(status, attrs = {}) {
+  const { participant_pn, ...rest } = { ...status.attrs, participant: NEW_PN, participant_lid: POSTER, ...attrs };
+  return { ...status, attrs: rest };
+}
+function countMappingWrites(sock) {
+  const calls = [];
+  const repository = sock.signalRepository;
+  const { lidMapping } = repository;
+  const store = lidMapping.storeLIDPNMappings.bind(lidMapping);
+  const migrate = repository.migrateSession.bind(repository);
+  lidMapping.storeLIDPNMappings = pairs => (calls.push(['store', pairs]), store(pairs));
+  repository.migrateSession = (...args) => (calls.push(['migrate', ...args]), migrate(...args));
+  return calls;
+}
+test('a <status> whose poster now has another number moves the stored pairing to it', { timeout: 10000 }, async t => {
+  const failedLookup = (auth, logger) =>
+    makeLibSignalRepository(auth, logger, async () => {
+      throw new Error('fixture lookup failed');
+    });
+  const { sock, creds, server, errors } = await boot(t, { keys: memoryKeys(), makeSignalRepository: failedLookup });
+  creds.me = { id: 'fixture@s.whatsapp.net', name: 'fixture' };
+  const acks = collectAcks(server);
+  const upserts = collectUpserts(sock);
+  await sock.signalRepository.lidMapping.storeLIDPNMappings([{ lid: POSTER, pn: POSTER_PN }]);
+  const calls = countMappingWrites(sock);
+  deliver(sock.ws, pnAddressed(await postedStatus('fixture status')));
+  await until(() => acks.length > 0, 'the ack');
+  await until(() => upserts.length > 0, 'the status message');
+  assert.deepEqual(calls, [
+    ['store', [{ lid: POSTER, pn: NEW_PN }]],
+    ['migrate', NEW_PN, POSTER],
+  ]);
+  assert.equal(await sock.signalRepository.lidMapping.getPNForLID(POSTER), '5511888888888:0@s.whatsapp.net');
+  assert.equal(errors.length, 0);
+});
+for (const [name, stored, address] of [
+  ['a LID-addressed', POSTER_PN, status => status],
+  ['a PN-addressed', NEW_PN, status => pnAddressed(status)],
+])
+  test(`${name} <status> whose poster pairing is already stored stores and migrates nothing`, async t => {
+    const { sock, creds, server, errors } = await boot(t, { keys: memoryKeys() });
+    creds.me = { id: 'fixture@s.whatsapp.net', name: 'fixture' };
+    const acks = collectAcks(server);
+    const upserts = collectUpserts(sock);
+    await sock.signalRepository.lidMapping.storeLIDPNMappings([{ lid: POSTER, pn: stored }]);
+    const calls = countMappingWrites(sock);
+    deliver(sock.ws, address(await postedStatus('fixture status')));
+    await until(() => acks.length > 0, 'the ack');
+    await until(() => upserts.length > 0, 'the status message');
+    assert.deepEqual(calls, []);
+    assert.equal(errors.length, 0);
+  });
+test('statuses of one poster learn its address one at a time', { timeout: 10000 }, async t => {
+  const { sock, creds, server, errors } = await boot(t, { keys: memoryKeys() });
+  creds.me = { id: 'fixture@s.whatsapp.net', name: 'fixture' };
+  const acks = collectAcks(server);
+  const { lidMapping } = sock.signalRepository;
+  const stores = [];
+  let release;
+  const gate = new Promise(resolve => (release = resolve));
+  const store = lidMapping.storeLIDPNMappings.bind(lidMapping);
+  lidMapping.storeLIDPNMappings = async pairs => {
+    stores.push(pairs);
+    if (stores.length === 1) await gate;
+    return store(pairs);
+  };
+  const first = pnAddressed(await postedStatus('first'), { id: 'fixture-status-1' });
+  const second = pnAddressed(await postedStatus('second'), { id: 'fixture-status-2' });
+  deliver(sock.ws, first);
+  deliver(sock.ws, second);
+  await until(() => stores.length > 0, 'the first store');
+  await settle();
+  assert.equal(stores.length, 1, 'the second status stored its pairing while the first was still storing');
+  release();
+  await until(() => acks.length === 2, 'both acks');
+  // The second found the pairing the first stored.
+  assert.equal(stores.length, 1);
+  assert.equal(errors.length, 0);
+});
 test(
   'a <status> that does not decrypt is acknowledged with no error code and delivers nothing',
   { timeout: 10000 },
@@ -443,5 +534,92 @@ test(
     );
     assert.deepEqual(upserts, []);
     assert.equal(errors.length, 0);
+  },
+);
+test(
+  "the account's own catalog is read with the business token, from either of its addresses",
+  { timeout: 10000 },
+  async t => {
+    const { sock, creds, server } = await boot(t);
+    creds.me = { id: '6280000000000:3@s.whatsapp.net', lid: '99999999999999:3@lid', name: 'fixture' };
+    // WhatsApp's side of the token: a nonce asked for and pushed, then exchanged. A w:mex query is what it refuses.
+    const asked = [];
+    server.on('fixture-frame', async frame => {
+      const offset = frame.subarray(0, 2).toString() === 'WA' ? 7 : 3;
+      const node = await decodeBinaryNode(frame.subarray(offset)).catch(() => undefined);
+      if (node?.tag !== 'iq') return;
+      asked.push(node.attrs.smax_id ?? node.attrs.xmlns);
+      const answer = content =>
+        sock.ws.emit(`TAG:${node.attrs.id}`, { tag: 'iq', attrs: { id: node.attrs.id, type: 'result' }, content });
+      if (node.attrs.smax_id === '118') {
+        answer([{ tag: 'result', attrs: { status: 'Success' } }]);
+        deliver(sock.ws, {
+          tag: 'notification',
+          attrs: { id: 'fixture-nonce', from: 's.whatsapp.net', type: 'business' },
+          content: [{ tag: 'wa_ad_account_nonce', attrs: {}, content: Buffer.from('fixture-nonce') }],
+        });
+      } else if (node.attrs.smax_id === '104') {
+        answer([
+          { tag: 'access_token', attrs: {}, content: Buffer.from('fixture-token') },
+          { tag: 'business_person', attrs: { id: 'fixture-actor' } },
+        ]);
+      }
+    });
+    const sent = [];
+    const realFetch = globalThis.fetch;
+    t.after(() => {
+      globalThis.fetch = realFetch;
+    });
+    const product = { id: 'p1', name: 'Coffee' };
+    globalThis.fetch = async (url, { body }) => {
+      const { access_token, doc_id, variables } = JSON.parse(body);
+      sent.push([String(url), access_token, doc_id, variables]);
+      return Response.json({
+        data: variables.request.product_catalog
+          ? { xfb_whatsapp_catalog: { product_catalog: { products: [product], paging: { after: 'next' } } } }
+          : { xfb_whatsapp_catalog_collections: { collections: [{ id: 'c1', name: 'All', products: [product] }] } },
+      });
+    };
+
+    const page = await sock.getCatalog({ jid: '6280000000000@s.whatsapp.net', limit: 50, cursor: 'here' });
+    assert.equal(page.nextPageCursor, 'next');
+    // How the library writes a product with no price and no image, which the adapter leaves out (mapProduct).
+    const [{ id, price, currency, imageUrls }] = page.products;
+    assert.deepEqual(
+      { id, price, currency, imageUrls },
+      { id: 'p1', price: 0, currency: '', imageUrls: { requested: '', original: '' } },
+    );
+    const { collections } = await sock.getCollections('99999999999999@lid');
+    assert.deepEqual(
+      collections.map(c => [c.id, c.products.length]),
+      [['c1', 1]],
+    );
+
+    const size = { width: '100', height: '100' };
+    const own = '99999999999999@lid';
+    assert.deepEqual(sent, [
+      [
+        'https://graph.facebook.com/graphql',
+        'fixture-token',
+        '9957894520961099',
+        {
+          request: {
+            product_catalog: { jid: own, allow_shop_source: false, ...size, limit: '50', after: 'here' },
+            platform: 'WEB',
+          },
+        },
+      ],
+      [
+        'https://graph.facebook.com/graphql',
+        'fixture-token',
+        '9687699931342731',
+        { request: { collections: { biz_jid: own, collection_limit: '51', item_limit: '51', ...size } } },
+      ],
+    ]);
+    // One token for both reads. Another business is still asked about over the library's own request.
+    assert.deepEqual(asked, ['118', '104']);
+    sock.getCatalog({ jid: '6281111111111@s.whatsapp.net' }).catch(() => undefined);
+    await until(() => asked.length > 2, 'the query about another business');
+    assert.deepEqual(asked, ['118', '104', 'w:mex']);
   },
 );

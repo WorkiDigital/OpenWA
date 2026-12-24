@@ -15,11 +15,16 @@ export const DEFAULT_FALLBACK_WA_VERSION: WAVersion = [2, 3000, 1045340097];
 /** Default timeout for remote version resolution network calls (5 seconds) */
 export const VERSION_RESOLVER_TIMEOUT_MS = 5000;
 
+/** Default TTL for sharing a resolved remote version across sessions with matching proxy isolation. */
+export const VERSION_CACHE_TTL_MS = 10 * 60_000;
+
 export interface BaileysVersionResolverOptions {
   authDir: string;
   sessionId: string;
   logger: Pick<LoggerService, 'log' | 'warn'>;
   timeoutMs?: number;
+  proxyUrl?: string;
+  cacheTtlMs?: number;
 }
 
 export interface ResolveOptions {
@@ -30,6 +35,86 @@ export interface ResolveOptions {
    * without further requests or fallback warnings, and the in-flight WhatsApp Web request is cancelled.
    */
   signal?: AbortSignal;
+}
+
+interface CachedVersionEntry {
+  version: WAVersion;
+  fetchedAt: number;
+}
+
+interface InFlightLookup {
+  promise: Promise<WAVersion | null>;
+  controller: AbortController;
+  waiters: number;
+  proxyKey: string;
+}
+
+interface LibraryCacheBucket {
+  ttlCache: Map<string, CachedVersionEntry>;
+  inFlight: Map<string, InFlightLookup>;
+}
+
+const sharedBuckets = new WeakMap<object, LibraryCacheBucket>();
+const dispatcherKeys = new WeakMap<object, number>();
+const MAX_TTL_CACHE_ENTRIES = 256;
+let nextDispatcherId = 1;
+
+function setBoundedTtlEntry(
+  cache: Map<string, CachedVersionEntry>,
+  key: string,
+  version: WAVersion,
+  ttlMs: number,
+): void {
+  const now = Date.now();
+  cache.delete(key);
+  if (cache.size >= MAX_TTL_CACHE_ENTRIES) {
+    for (const [candidate, entry] of cache) {
+      if (now - entry.fetchedAt >= ttlMs) {
+        cache.delete(candidate);
+      }
+    }
+    while (cache.size >= MAX_TTL_CACHE_ENTRIES) {
+      const oldest = cache.keys().next().value;
+      if (oldest === undefined) break;
+      cache.delete(oldest);
+    }
+  }
+  cache.set(key, { version, fetchedAt: now });
+}
+
+function getBucket(lib: object): LibraryCacheBucket {
+  let bucket = sharedBuckets.get(lib);
+  if (!bucket) {
+    bucket = { ttlCache: new Map(), inFlight: new Map() };
+    sharedBuckets.set(lib, bucket);
+  }
+  return bucket;
+}
+
+function getDispatcherId(dispatcher: unknown): number | undefined {
+  if (!dispatcher || typeof dispatcher !== 'object') return undefined;
+  let id = dispatcherKeys.get(dispatcher);
+  if (id === undefined) {
+    id = nextDispatcherId++;
+    dispatcherKeys.set(dispatcher, id);
+  }
+  return id;
+}
+
+function getProxyCacheKey(proxyUrl: string | undefined, dispatcher: unknown): string {
+  if (proxyUrl) {
+    return `proxy:${proxyUrl}`;
+  }
+  const dispatcherId = getDispatcherId(dispatcher);
+  if (dispatcherId !== undefined) {
+    return `dispatcher:${dispatcherId}`;
+  }
+  return 'direct';
+}
+
+function getInFlightKey(proxyKey: string, dispatcher: unknown): string {
+  const dispatcherId = getDispatcherId(dispatcher);
+  return dispatcherId !== undefined ? `${proxyKey}|d:${dispatcherId}` : proxyKey;
 }
 
 /**
@@ -45,10 +130,33 @@ export interface ResolveOptions {
 export class BaileysVersionResolver {
   private readonly cacheFilePath: string;
   private readonly timeoutMs: number;
+  private readonly cacheTtlMs: number;
+  private lastLib?: object;
+  private lastProxyKey?: string;
 
   constructor(private readonly options: BaileysVersionResolverOptions) {
     this.cacheFilePath = path.join(this.options.authDir, 'last_known_wa_version.json');
     this.timeoutMs = options.timeoutMs ?? VERSION_RESOLVER_TIMEOUT_MS;
+    this.cacheTtlMs = options.cacheTtlMs ?? VERSION_CACHE_TTL_MS;
+  }
+
+  /**
+   * Invalidate any cached version for the current proxy isolation scope (e.g. after a 405
+   * outdated-version disconnect) so the next resolve() queries upstream freshly.
+   */
+  invalidateCache(dispatcher?: unknown): void {
+    if (!this.lastLib) return;
+    const bucket = sharedBuckets.get(this.lastLib);
+    if (!bucket) return;
+    const key = dispatcher !== undefined ? getProxyCacheKey(this.options.proxyUrl, dispatcher) : this.lastProxyKey;
+    if (key) {
+      bucket.ttlCache.delete(key);
+      for (const [inFlightKey, entry] of bucket.inFlight) {
+        if (entry.proxyKey === key) {
+          bucket.inFlight.delete(inFlightKey);
+        }
+      }
+    }
   }
 
   async resolve(b: typeof BaileysLib, resolveOptions: ResolveOptions = {}): Promise<WAVersion> {
@@ -56,21 +164,33 @@ export class BaileysVersionResolver {
     if (envVersion) {
       return envVersion;
     }
-
-    const waWebVersion = await this.resolveFromWaWeb(b, resolveOptions);
-    if (waWebVersion) {
-      return waWebVersion;
-    }
     if (resolveOptions.signal?.aborted) {
       return DEFAULT_FALLBACK_WA_VERSION;
     }
 
-    const baileysVersion = await this.resolveFromBaileys(b, resolveOptions);
-    if (baileysVersion) {
-      return baileysVersion;
+    const proxyKey = getProxyCacheKey(this.options.proxyUrl, resolveOptions.dispatcher);
+    this.lastLib = b;
+    this.lastProxyKey = proxyKey;
+    const bucket = getBucket(b);
+
+    if (this.cacheTtlMs > 0) {
+      const cached = bucket.ttlCache.get(proxyKey);
+      if (cached && Date.now() - cached.fetchedAt < this.cacheTtlMs) {
+        return [...cached.version] as WAVersion;
+      }
+      if (cached) {
+        bucket.ttlCache.delete(proxyKey);
+      }
     }
+
+    const remoteVersion = await this.resolveRemoteCoalesced(b, bucket, proxyKey, resolveOptions);
     if (resolveOptions.signal?.aborted) {
       return DEFAULT_FALLBACK_WA_VERSION;
+    }
+    if (remoteVersion) {
+      const versionCopy: WAVersion = [...remoteVersion] as WAVersion;
+      this.saveCachedVersion(versionCopy);
+      return versionCopy;
     }
 
     const cachedVersion = this.resolveFromDiskCache();
@@ -85,6 +205,126 @@ export class BaileysVersionResolver {
     return DEFAULT_FALLBACK_WA_VERSION;
   }
 
+  private async resolveRemoteCoalesced(
+    b: typeof BaileysLib,
+    bucket: LibraryCacheBucket,
+    proxyKey: string,
+    resolveOptions: ResolveOptions,
+  ): Promise<WAVersion | null> {
+    // Key in-flight coalescing by dispatcher identity when a session-private dispatcher is provided
+    // so tearing down one session's dispatcher never cancels another session's Tier 3 fallback.
+    const inFlightKey = getInFlightKey(proxyKey, resolveOptions.dispatcher);
+    let entry = bucket.inFlight.get(inFlightKey);
+    if (!entry || entry.controller.signal.aborted) {
+      const controller = new AbortController();
+      const created: InFlightLookup = {
+        controller,
+        waiters: 0,
+        proxyKey,
+        promise: Promise.resolve(null),
+      };
+      created.promise = this.fetchRemoteVersion(
+        b,
+        bucket,
+        proxyKey,
+        resolveOptions.dispatcher,
+        controller.signal,
+        () => created.waiters > 0 && !controller.signal.aborted,
+        () => bucket.inFlight.get(inFlightKey) === created,
+      ).finally(() => {
+        if (bucket.inFlight.get(inFlightKey) === created) {
+          bucket.inFlight.delete(inFlightKey);
+        }
+      });
+      entry = created;
+      bucket.inFlight.set(inFlightKey, created);
+    }
+
+    entry.waiters += 1;
+    let released = false;
+    const releaseWaiter = (): void => {
+      if (released) return;
+      released = true;
+      entry.waiters = Math.max(0, entry.waiters - 1);
+      if (entry.waiters === 0) {
+        if (bucket.inFlight.get(inFlightKey) === entry) {
+          bucket.inFlight.delete(inFlightKey);
+        }
+        entry.controller.abort();
+      }
+    };
+
+    const signal = resolveOptions.signal;
+    if (!signal) {
+      try {
+        return await entry.promise;
+      } finally {
+        released = true;
+        entry.waiters = Math.max(0, entry.waiters - 1);
+      }
+    }
+
+    if (signal.aborted) {
+      releaseWaiter();
+      return null;
+    }
+
+    let onAbort: (() => void) | undefined;
+    try {
+      const abortedPromise = new Promise<WAVersion | null>(resolve => {
+        onAbort = () => {
+          releaseWaiter();
+          resolve(null);
+        };
+        signal.addEventListener('abort', onAbort, { once: true });
+      });
+      return await Promise.race([entry.promise, abortedPromise]);
+    } finally {
+      if (onAbort) signal.removeEventListener('abort', onAbort);
+      if (!released) {
+        released = true;
+        entry.waiters = Math.max(0, entry.waiters - 1);
+      }
+    }
+  }
+
+  private async fetchRemoteVersion(
+    b: typeof BaileysLib,
+    bucket: LibraryCacheBucket,
+    proxyKey: string,
+    dispatcher: unknown,
+    signal: AbortSignal,
+    hasActiveWaiter: () => boolean,
+    isCurrent: () => boolean,
+  ): Promise<WAVersion | null> {
+    const waWebVersion = await this.resolveFromWaWeb(b, { dispatcher, signal });
+    if (waWebVersion) {
+      if (!hasActiveWaiter()) {
+        return null;
+      }
+      if (this.cacheTtlMs > 0 && isCurrent()) {
+        setBoundedTtlEntry(bucket.ttlCache, proxyKey, waWebVersion, this.cacheTtlMs);
+      }
+      return waWebVersion;
+    }
+    if (signal.aborted || !hasActiveWaiter()) {
+      return null;
+    }
+
+    const baileysVersion = await this.resolveFromBaileys(b, { dispatcher, signal });
+    if (baileysVersion) {
+      if (!hasActiveWaiter()) {
+        return null;
+      }
+      if (this.cacheTtlMs > 0 && isCurrent()) {
+        setBoundedTtlEntry(bucket.ttlCache, proxyKey, baileysVersion, this.cacheTtlMs);
+      }
+      return baileysVersion;
+    }
+
+    return null;
+  }
+
   private resolveFromEnv(): WAVersion | null {
     const raw = process.env.BAILEYS_WA_VERSION?.trim();
     if (!raw) {
@@ -93,11 +333,11 @@ export class BaileysVersionResolver {
 
     const match = raw.match(/^(\d+)[.,](\d+)[.,](\d+)$/);
     if (match) {
-      const major = parseInt(match[1], 10);
-      const minor = parseInt(match[2], 10);
-      const patch = parseInt(match[3], 10);
+      const major = Number(match[1]);
+      const minor = Number(match[2]);
+      const patch = Number(match[3]);
 
-      if (major === 2 && minor >= 2000 && patch >= 0) {
+      if (major === 2 && Number.isSafeInteger(minor) && minor >= 2000 && Number.isSafeInteger(patch) && patch >= 0) {
         const version: WAVersion = [major, minor, patch];
         this.options.logger.log(`Using BAILEYS_WA_VERSION override: ${version.join('.')}`, {
           sessionId: this.options.sessionId,
@@ -114,7 +354,7 @@ export class BaileysVersionResolver {
   }
 
   private async resolveFromWaWeb(b: typeof BaileysLib, resolveOptions: ResolveOptions): Promise<WAVersion | null> {
-    if (typeof b.fetchLatestWaWebVersion !== 'function') {
+    if (typeof b.fetchLatestWaWebVersion !== 'function' || resolveOptions.signal?.aborted) {
       return null;
     }
 
@@ -129,13 +369,11 @@ export class BaileysVersionResolver {
 
       const result = await b.fetchLatestWaWebVersion(fetchOptions);
 
-      if (result?.isLatest === true && this.isValidVersion(result?.version)) {
-        const version = result.version;
-        this.saveCachedVersion(version);
-        return version;
-      }
       if (resolveOptions.signal?.aborted) {
         return null;
+      }
+      if (result?.isLatest === true && this.isValidVersion(result?.version)) {
+        return result.version;
       }
 
       this.options.logger.warn(
@@ -155,20 +393,14 @@ export class BaileysVersionResolver {
   }
 
   private async resolveFromBaileys(b: typeof BaileysLib, resolveOptions: ResolveOptions): Promise<WAVersion | null> {
-    if (typeof b.fetchLatestBaileysVersion !== 'function') {
+    if (typeof b.fetchLatestBaileysVersion !== 'function' || resolveOptions.signal?.aborted) {
       return null;
     }
 
+    const signal = resolveOptions.signal;
+    let timeoutId: NodeJS.Timeout | undefined;
+    let onAbort: (() => void) | undefined;
     try {
-      // Baileys' fetchLatestBaileysVersion does not forward signal, so race it with a timeout
-      let timeoutId: NodeJS.Timeout | undefined;
-      const timeoutPromise = new Promise<never>((_, reject) => {
-        timeoutId = setTimeout(() => reject(new Error('fetchLatestBaileysVersion timeout')), this.timeoutMs);
-        // Same shape as withQueryDeadline: an un-unref'd timer would hold the loop open for the
-        // rest of its window if the process tried to exit mid-resolve.
-        timeoutId.unref?.();
-      });
-
       const fetchOptions = (resolveOptions.dispatcher
         ? { dispatcher: resolveOptions.dispatcher }
         : undefined) as unknown as RequestInit;
@@ -179,17 +411,37 @@ export class BaileysVersionResolver {
       // not a live bug: an abandoned rejection would otherwise surface as an unhandled rejection.
       fetchPromise.catch(() => undefined);
 
-      const result = await Promise.race([fetchPromise, timeoutPromise]).finally(() => {
-        if (timeoutId) clearTimeout(timeoutId);
-      });
-
-      if (result?.isLatest === true && this.isValidVersion(result?.version)) {
-        const version = result.version;
-        this.saveCachedVersion(version);
-        return version;
-      }
-      if (resolveOptions.signal?.aborted) {
+      if (signal?.aborted) {
         return null;
+      }
+
+      // Baileys' fetchLatestBaileysVersion does not forward signal, so race it with both timeout and teardown abort.
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        timeoutId = setTimeout(() => reject(new Error('fetchLatestBaileysVersion timeout')), this.timeoutMs);
+        // Same shape as withQueryDeadline: an un-unref'd timer would hold the loop open for the
+        // rest of its window if the process tried to exit mid-resolve.
+        timeoutId.unref?.();
+      });
+      const racers: Array<Promise<Awaited<ReturnType<typeof BaileysLib.fetchLatestBaileysVersion>>>> = [
+        fetchPromise,
+        timeoutPromise,
+      ];
+      if (signal) {
+        racers.push(
+          new Promise<never>((_, reject) => {
+            onAbort = () => reject(new Error('fetchLatestBaileysVersion aborted'));
+            signal.addEventListener('abort', onAbort, { once: true });
+          }),
+        );
+      }
+
+      const result = await Promise.race(racers);
+
+      if (signal?.aborted) {
+        return null;
+      }
+      if (result?.isLatest === true && this.isValidVersion(result?.version)) {
+        return result.version;
       }
 
       this.options.logger.warn(
@@ -197,13 +449,16 @@ export class BaileysVersionResolver {
         { sessionId: this.options.sessionId },
       );
     } catch (err) {
-      if (resolveOptions.signal?.aborted) {
+      if (signal?.aborted) {
         return null;
       }
       this.options.logger.warn(
         `fetchLatestBaileysVersion failed: ${err instanceof Error ? err.message : String(err)}`,
         { sessionId: this.options.sessionId },
       );
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+      if (signal && onAbort) signal.removeEventListener('abort', onAbort);
     }
 
     return null;
@@ -231,13 +486,23 @@ export class BaileysVersionResolver {
   }
 
   private saveCachedVersion(version: WAVersion): void {
+    const dir = path.dirname(this.cacheFilePath);
+    const tmpPath = path.join(
+      dir,
+      `.last_known_wa_version.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`,
+    );
     try {
-      const dir = path.dirname(this.cacheFilePath);
       if (!fs.existsSync(dir)) {
         fs.mkdirSync(dir, { recursive: true });
       }
-      fs.writeFileSync(this.cacheFilePath, JSON.stringify(version), 'utf8');
+      fs.writeFileSync(tmpPath, JSON.stringify(version), 'utf8');
+      fs.renameSync(tmpPath, this.cacheFilePath);
     } catch {
+      try {
+        fs.rmSync(tmpPath, { force: true });
+      } catch {
+        /* best-effort temp cleanup */
+      }
       // Non-blocking best-effort caching
     }
   }

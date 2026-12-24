@@ -212,8 +212,11 @@ row at most. A row whose other fields were edited, with its mask untouched, keep
 its position only in a save of the same length in which no row has moved. A row counts as moved when none of the
 stored rows it can be, going by its other fields alone, sits at its position, whether its own secret is masked,
 typed over, cleared or left out. Removing a row ahead of a kept row and adding another moves the kept row, and so
-does reordering rows. In such a save, and in any save of another length, the payload cannot say which stored
-secret the edited row replaces, so it is saved without one and the secret is entered again.
+does reordering rows. Two edited rows count as moved too when together they have more fields in common with each
+other's stored row than with the one at their own position, as after a save that swaps two rows and edits both. In
+such a save, and in any save of another length, the payload cannot say which stored secret the edited row replaces,
+so it is saved without one and the secret is entered again. A client that puts a new row in the place of an old one
+leaves the secret out or sends `null`: an empty string keeps the secret stored at that position, as the mask does.
 Rows that differ only by their secret cannot be told apart. While every one of them is still in the save they keep
 their secrets in order. When one was removed or edited, a row takes the secret of the stored row at its position
 only if that row is one of them and no row has moved. A row that has the fields of a stored row never takes the
@@ -404,6 +407,33 @@ export interface PluginMappingsCapability {
 `ctx.mappings.get` and `ctx.mappings.getByProvider` return the handover the plugin instance holds for
 the chat across its `@lid` and phone rows in the session: `human` outranks `closed`, which outranks
 `bot`. `providerConversationId`, `sessionId` and `chatId` are those of the row that was asked for.
+Uninstalling the plugin deletes its rows, as it deletes its `ctx.storage`, so a reinstall starts with no links.
+A takeover held by a plugin not installed on the gateway running the session, as one a version before 0.25.0 left at
+an uninstall, keeps no other plugin from the chat; one held by a plugin installed but not running still does. The rows
+an uninstall before 0.36.0 left count again once that plugin is installed again; install and uninstall it to delete
+them.
+
+Key a row by the instance that handles the chat, or by the session id in an adapter that serves each
+session with one instance, as chatwoot-adapter does. Deleting an instance hands back the takeovers filed
+under its id. In the session named like the instance it does so only when the instance was enabled and served
+that session, by its scope or as an all-sessions instance with no instance scoped to that session; a row there
+it did not serve goes back the next time the plugin leaves that session with no instance of it, a disabled one
+included, still scoped to that session or to all sessions.
+
+A key restricted to sessions hands back only the takeovers in its own sessions; one in another session goes
+back as a row the instance did not serve does. In a plugin that keys its rows by session, a takeover the delete
+kept in the session named like the instance is held for the instance that serves that session now: leave it. In
+a plugin that keys its rows by instance, a kept takeover is the deleted instance's, and until it goes back the
+chat stays taken over, with every other plugin silent in it. To hand such takeovers back at once, pick a session
+no instance of the plugin is scoped to, with no per-session config, and not on the plugin's list of sessions when
+it runs on a list rather than on all sessions. With an admin key restricted to that session and to the sessions
+that hold the takeovers, create an instance with the same id again, without config and scoped to the session you
+picked, then delete it with the same key. The delete hands back the instance's takeovers in the key's sessions
+and leaves the plugin's sessions and config as they were; when the plugin runs on a list of sessions, the
+takeovers it holds in the session you picked go back too, other instances' included. An instance whose id names
+a session hands back its takeovers there only when it is scoped to that session. A key that is not restricted to
+sessions is no substitute: its create and delete can take the plugin off sessions it runs on, clear a session's
+config and hand back the takeovers of other instances.
 
 `ctx.net.fetch` returns a serializable response (`{ ok, status, statusText, headers, body }`, body as
 a string) — no streaming and no live `Response` object, because it must cross the worker boundary via
@@ -420,6 +450,8 @@ export interface PluginStorage {
   list(prefix?: string): Promise<string[]>;
 }
 ```
+
+`get` answers `null` for a key without a value. An operation the storage cannot carry out (too many open files, a lost database connection) rejects, a `get` or a `list` as much as a `set` or a `delete`, so a plugin never takes a failed read for an empty store and writes over what it could not read.
 
 Writes accept keys of at most 184 UTF-8 bytes, keeping their encoded filenames within the 255-byte filesystem limit. A longer key is rejected with a validation error before any file is written. A key that holds a lone UTF-16 surrogate (half of an emoji, left by cutting text with `slice`) is refused as an unsafe key: `set` and `delete` reject it and `get` answers `null`, because UTF-8 has no form for it and every such key at one place would name the same file.
 
@@ -487,7 +519,10 @@ changes naming that chat too (see [14 - Migration Guide](./14-migration-guide.md
 
 On a **pre-action** event it is a veto, because the action has not been taken yet: `false` on
 `message:sending` blocks the send (the caller gets a `400`), and on `webhook:before` it cancels that one
-delivery.
+delivery. By default, a throwing, timing-out, or crashing hook handler fails open (`continue: true`)
+for backward compatibility; set `HOOK_PRE_EGRESS_FAIL_CLOSED=true` when policy/DLP hooks must fail
+closed so any pre-egress hook error, timeout, or worker crash aborts the outbound send (`400`) or
+cancels the webhook delivery.
 
 A bulk send (`POST /api/sessions/:sessionId/messages/send-bulk`) runs `message:sending` once per item,
 and fires `message:failed` for an item that fails for any reason other than a plugin block or a pacing
@@ -512,12 +547,16 @@ A product send (`POST /api/sessions/:sessionId/messages/send-product`) runs `mes
 with a bulk item, a rewritten `chatId` is ignored: the product goes to the chat the request named.
 
 > **`message:sending` does not see every attempted send.** With send pacing enabled
-> (`SEND_PACING_ENABLED`), the pacing governor runs _before_ this hook, so a send it refuses never
+> (`SEND_PACING_ENABLED`) or quiet hours set, the pacing governor runs _before_ this hook, so a send it refuses never
 > fires `message:sending` — plugins are not asked to moderate, and cannot rewrite, traffic that
 > policy already forbids. Treat the hook as a complete record of sends **actually attempted against
 > WhatsApp**, not of send _requests_. A paced-out request surfaces to the caller as `429` with
-> `code: SEND_PACING_LIMITED`; a plugin veto stays `400`. Pacing is off by default, so a deployment
+> `code: SEND_PACING_LIMITED`; a plugin veto stays `400`. Both are off by default, so a deployment
 > that has not opted in sees the hook fire exactly as before.
+>
+> A plugin's own send refused this way rejects with the refusal's text only, without its `code` or wait. An
+> ingress handler that lets the error through fails its delivery, which is retried and then dead-lettered like
+> any other (docs/25 §25.7): redrive it once the session accepts sends again.
 
 > Until 0.10.5, `continue: false` on the two notification events also skipped persistence, the webhook
 > and the websocket emit. An auto-reply plugin returning it for its ordinary purpose therefore erased
@@ -684,10 +723,11 @@ process. New enables are refused once teardown starts. A disable that arrives wh
 still being disabled (shutdown overlapping a REST disable, an uninstall or an update unload) joins the
 running teardown, so `onDisable` runs once; an unload that joins this way gets no worker-side `onUnload`.
 `uninstallPlugin` first stores the plugin's registry entry emptied of its config, session activation,
-per-session config and enable decision, then disables + unloads, deletes the plugin's directory and its
-`ctx.storage` data dir, and drops the entry last (built-ins are protected and cannot be uninstalled). A
-`registry.json` that cannot take the first write refuses the uninstall with nothing changed. A package or
-storage folder that cannot be removed fails the uninstall and leaves the emptied entry, so the same call can
+per-session config and enable decision, then disables + unloads, deletes the plugin's conversation mappings,
+its directory and its `ctx.storage` data dir, and drops the entry last (built-ins are protected and cannot be
+uninstalled). A `registry.json` that cannot take the first write refuses the uninstall with nothing changed. A
+mapping delete the database refuses, or a package or storage folder that cannot be removed, fails the uninstall
+and leaves the emptied entry, so the same call can
 be repeated, and a package left behind boots disabled, configured only by what its enabled integration
 instances project onto it at boot (see below); such a failure is still audited, as
 `plugin_uninstalled` with `partial: true` and the error. When only the final delete fails, the answer is a
@@ -698,8 +738,9 @@ plugin is refused, so none lands in the emptied entry: the plugin API answers it
 instance projection records the warn audit row of any binding it could not apply. The unload path
 dispatches `onUnload`: for a sandboxed plugin it runs in the worker between `onDisable` and terminate
 (a plain disable does NOT fire `onUnload`; disable is reversible and its cleanup hook is `onDisable`).
-Uninstall also hands every chat the plugin had taken over back to the bot. The plugin's integration
-instances, with their secrets (stored in plain text, masked on read), and its stored deliveries stay in
+Deleting the conversation mappings hands every chat the plugin had taken over back to the bot, and an
+adapter that keeps its chat links only in `ctx.mappings` links each chat again after a reinstall. The
+plugin's integration instances, with their secrets (stored in plain text, masked on read), and its stored deliveries stay in
 the database, so a reinstall finds its provider webhooks still pointing at live instance ids. They also
 outlive the emptied registry entry: every
 boot that loads the id (after a reinstall, or with a package a part-way uninstall left behind) projects every
@@ -899,7 +940,18 @@ Two further checks apply on top of the permission:
   that resolves to an https URL, taken across the base config, every per-session override **and** the config
   of every enabled integration instance of the plugin. A host
   admitted only through `allowConfigHosts` is therefore allowed while absent from `net.allow`. The request
-  always passes through the SSRF guard (which blocks internal IPs even for an allowlisted host).
+  always passes through the SSRF guard (which blocks internal IPs even for an allowlisted host) and is
+  bounded by a fair-share cap of **8** concurrent fetches per plugin within a global cap of **16**.
+- **Storage serialization.** `ctx.storage.set` serializes plain JSON-serializable values host-side as
+  compact JSON, rejecting binary payloads (`TypedArray`, `Buffer`, `ArrayBuffer`, `SharedArrayBuffer`,
+  `DataView`) and enforcing `PLUGIN_STORAGE_MAX_BYTES` before `JSON.stringify` runs.
+- **Capability argument limits.** On the sandboxed worker-to-host bridge, every capability call is refused
+  with `capability arguments rejected: ...` when its arguments expand to more than **50,000** values or nest
+  deeper than **32** levels (every visit to a shared reference counts as a value; property keys are not
+  counted), or exceed **4 MiB** (**128 MiB** for `ctx.net.fetch` and `ctx.conversations.send`).
+  `ctx.storage.set` admits up to **100,000** expanded values and depth **32**, and is bounded in bytes by
+  `PLUGIN_STORAGE_MAX_BYTES` instead of the IPC byte cap. Capability results returned from the host are not
+  subject to these argument budgets.
 
 ### Sandboxed execution
 
@@ -907,12 +959,15 @@ User-installed plugins (anything loaded from the plugins directory) run in a Nod
 **no `vm2`**. First-party built-ins (the engine adapters) run in-process. The loader routes by trust
 tier automatically. Key properties:
 
-- Each worker has a heap cap (`maxOldGenerationSizeMb`, default **256 MB**) — an OOM terminates the
+- Each worker has a heap cap (`maxOldGenerationSizeMb`, default **256 MB**): an OOM terminates the
   worker, not the host.
 - A sandboxed hook handler has a **5 s** time budget (`SANDBOX_HOOK_TIMEOUT_MS`, fixed, not a setting); on timeout the host
-  resolves `{ continue: true }` (fail-open), so each sandboxed subscriber delays the hook chain by at most
+  resolves `{ continue: true }` (fail-open) by default, so each sandboxed subscriber delays the hook chain by at most
   5 s per event, but for a chat clear's deletions, which wait for room while the plugin's handlers keep
-  returning (docs/30). The same fail-open value drains in-flight hooks if the worker crashes. The timeout is
+  returning (docs/30). The same fail-open value drains in-flight hooks if the worker crashes. Setting
+  `HOOK_PRE_EGRESS_FAIL_CLOSED=true` overrides this on pre-egress hooks (`message:sending` and
+  `webhook:before`) so timeouts, throws, and worker crashes fail closed (blocking the send or cancelling
+  the webhook delivery). The timeout is
   logged at most once per event per minute and shows as the last hook error in plugin health.
 - A sandboxed **webhook** handler (`ctx.registerWebhook`) has a **5 s** inline budget (`INGRESS_DISPATCH_TIMEOUT_MS`, fixed, not a setting), which is the budget of every dispatch without the queue, replays included. Queued dispatch gets `SIMULATE_TYPING_MAX_MS` plus 5 s, capped at 25 s (10 s by default). The host
   cannot cancel a handler that overruns it: the delivery is retried while the first run still lands, so a handler must key

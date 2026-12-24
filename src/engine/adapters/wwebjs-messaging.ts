@@ -20,10 +20,13 @@ import { MessageNotFoundError } from '../../common/errors/message-not-found.erro
 import { EngineRefusedError } from '../../common/errors/engine-refused.error';
 import { EngineTransportError } from '../../common/errors/engine-transport.error';
 import { loadRemoteMediaBuffer } from '../../common/media/load-remote-media';
+import { filenameFromUrl } from '../../common/media/media-url';
 import {
   SERIALIZED_MESSAGE_ID,
+  canBePhoneNumber,
   chatKind,
   parseWaId,
+  phoneDigits,
   rememberChatOfPage,
   toNeutralJid,
   toParticipantWid,
@@ -32,6 +35,7 @@ import {
 import {
   chatHistoryMediaBudgetBytes,
   coerceDeclaredSize,
+  inboundMediaConcurrency,
   inboundMediaMaxBytes,
   ingestMediaBudgetBytes,
   isMediaDownloadEnabled,
@@ -58,9 +62,17 @@ import { isNavigationError, isProtocolTimeout, toCapturedPageError } from './wwe
 import { recoverGroupChatById } from './wwebjs-chats';
 import { isNotice, isUnlistedContentless } from './wwebjs-message-events';
 import { noteVideoLoadTimeout } from './wwebjs-video-load-timeout';
+import {
+  convertVideoToWebpSticker,
+  FfmpegConversionError,
+  FfmpegSpawnError,
+  runWithVideoStickerLimiter,
+} from '../../modules/media/ffmpeg';
 
 /** Upper bound on the per-session resolved-recipient LRU cache ({@link WwebjsMessaging}). */
 export const RESOLVED_SEND_IDS_MAX = 5000;
+/** TTL for cached phone-to-LID / recipient resolutions before re-probing getNumberId. */
+export const RESOLVED_SEND_IDS_TTL_MS = 15 * 60_000;
 
 /**
  * Map a whatsapp-web.js MessageAck integer to the neutral DeliveryStatus.
@@ -116,6 +128,21 @@ export function plannedInboundDownload(msg: Message): boolean {
   return Boolean(msg.hasMedia) && isMediaDownloadEnabled() && declaredMediaSize(msg) <= inboundMediaMaxBytes();
 }
 
+/** A give-up of downloadMediaInPage: the page has no media to hand over, and names the exit it took. */
+export interface PageMediaUnavailable {
+  unavailable: 'no_message' | 'no_media_data' | 'reuploading' | 'not_found';
+  /** WhatsApp Web's media stage when the function started. */
+  stageAtEntry?: string;
+  /** The stage WhatsApp Web's own resolve step left, when the fallback ran. */
+  stageAfterResolve?: string;
+  /** HTTP status of the direct fetch that ended the attempt. */
+  status?: number;
+  /** Reason WhatsApp Web's own resolve step was skipped when the page was at the concurrency cap. */
+  resolveSkipped?: 'busy';
+  /** Milliseconds spent in the page. */
+  elapsedMs: number;
+}
+
 /** A media download as {@link downloadMediaInPage} returns it: `data` is empty when the payload was over the cap. */
 export interface PageMediaDownload {
   mimetype: string;
@@ -123,26 +150,48 @@ export interface PageMediaDownload {
   data: string;
   /** Decrypted byte length, measured in the page. */
   sizeBytes: number;
+  /** WhatsApp Web's media stage at entry when it was not `RESOLVED`. */
+  stageAtEntry?: string;
+  /** Which fetch path succeeded when `stageAtEntry` was not `RESOLVED`. */
+  via?: 'first_fetch' | 'after_resolve' | 'after_resolve_user_initiated';
 }
 
 /**
- * Page-side `Message#downloadMedia()` (whatsapp-web.js 1.34.7) with two changes. It passes `mimetype`
- * to `downloadAndMaybeDecrypt()`, which current WhatsApp Web builds require (upstream issue #201908),
- * and it checks the decrypted length against `maxBytes`. The size the sender declares is not the size
- * WhatsApp serves, and upstream base64-encodes and ships whatever it decrypts, so an understated
- * `fileLength` brought an arbitrarily large string over the protocol into Node. An over-cap payload
- * comes back with its size and no data. `undefined` and `null` keep upstream's meaning: no usable
- * media. whatsapp-web.js 1.34.8 reads the blob from WhatsApp Web's own cache instead
- * (`WWebJS.resolveMediaBlob`); this keeps the decrypt, which is what lets it measure before encoding.
+ * Page-side `Message#downloadMedia()` (whatsapp-web.js 1.34.7): fetches first, resolves only after
+ * a failed fetch. It resolves the MMS media type via `WAWebMmsMediaTypes.getMsgMediaType(msg)`
+ * (falling back to `mediaData.type`, `interactiveHeader.mediaType`, or `mimetype` for composite
+ * messages like `interactive`, matching `WAWebMediaDownloadMsg`), passes `mimetype` to
+ * `downloadAndMaybeDecrypt()` (upstream issue #201908), and checks the decrypted length against
+ * `maxBytes`. The size the sender declares is not the size WhatsApp serves, and upstream
+ * base64-encodes and ships whatever it decrypts, so an understated `fileLength` brought an
+ * arbitrarily large string over the protocol into Node. An over-cap payload comes back with its
+ * size and no data. When the direct fetch fails for media WhatsApp Web had not resolved yet, the
+ * page's own `msg.downloadMedia()` runs as a bounded-count fallback (at most `maxResolveSteps`
+ * active steps on the page at once) before fetching again from the updated message fields.
+ * whatsapp-web.js 1.34.8 reads the blob from WhatsApp Web's own cache instead
+ * (`WWebJS.resolveMediaBlob`), which has no size measure; this keeps the decrypt, which is what
+ * lets it measure before encoding.
  */
 export async function downloadMediaInPage(args: {
   msgId: string;
   maxBytes: number;
-}): Promise<PageMediaDownload | null | undefined> {
+  timeoutMs?: number;
+  maxResolveSteps?: number;
+}): Promise<PageMediaDownload | PageMediaUnavailable> {
   type PageMsg = Record<string, unknown> & {
+    type?: string;
     mimetype: string;
     filename?: string;
-    mediaData?: { mediaStage: string };
+    size?: unknown;
+    staticUrl?: string;
+    directPath?: unknown;
+    encFilehash?: unknown;
+    filehash?: unknown;
+    mediaKey?: unknown;
+    mediaKeyTimestamp?: unknown;
+    interactiveHeader?: { mediaType?: string };
+    mediaData?: { mediaStage: string; type?: string; size?: unknown };
+    mediaObject?: { size?: unknown; mediaBlob?: { size?: unknown } };
     downloadMedia: (opts: object) => Promise<unknown>;
   };
   const w = window as unknown as {
@@ -155,17 +204,58 @@ export async function downloadMediaInPage(args: {
     require(m: 'WAWebDownloadManager'): {
       downloadManager: { downloadAndMaybeDecrypt: (opts: object) => Promise<ArrayBuffer> };
     };
+    require(m: 'WAWebMmsMediaTypes'): {
+      getMsgMediaType?: (msg: PageMsg) => string;
+    };
     WWebJS: { arrayBufferToBase64Async: (buffer: ArrayBuffer) => Promise<string> };
   };
   const collection = w.require('WAWebCollections').Msg;
+  const startedAt = Date.now();
+  const elapsedMs = (): number => Date.now() - startedAt;
   const msg = collection.get(args.msgId) || (await collection.getMessagesById([args.msgId]))?.messages?.[0];
+  if (!msg) return { unavailable: 'no_message', elapsedMs: elapsedMs() };
+  if (!msg.mediaData) return { unavailable: 'no_media_data', elapsedMs: elapsedMs() };
+  const stageAtEntry = msg.mediaData.mediaStage;
   // REUPLOADING: the media expired and the phone is re-uploading it; it cannot be downloaded now.
-  if (!msg || !msg.mediaData || msg.mediaData.mediaStage === 'REUPLOADING') return null;
-  if (msg.mediaData.mediaStage !== 'RESOLVED') {
-    await msg.downloadMedia({ downloadEvenIfExpensive: true, rmrReason: 1 });
+  if (stageAtEntry === 'REUPLOADING') {
+    return { unavailable: 'reuploading', stageAtEntry, elapsedMs: elapsedMs() };
   }
-  if (msg.mediaData.mediaStage.includes('ERROR') || msg.mediaData.mediaStage === 'FETCHING') return undefined;
+  const positiveSize = (value: unknown): number => {
+    const n = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : 0;
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  };
+  const knownOverCapSize = (): number => {
+    let maxSeen = 0;
+    for (const candidate of [msg.size, msg.mediaData?.size, msg.mediaObject?.size, msg.mediaObject?.mediaBlob?.size]) {
+      const size = positiveSize(candidate);
+      if (size > maxSeen) maxSeen = size;
+    }
+    return maxSeen > args.maxBytes ? maxSeen : 0;
+  };
+  const preResolveSize = knownOverCapSize();
+  if (preResolveSize > 0) {
+    return { mimetype: msg.mimetype, filename: msg.filename, sizeBytes: preResolveSize, data: '' };
+  }
+  const controller = new AbortController();
+  let overCapSize = 0;
+  let timedOut = false;
+  let stageAfterResolve: string | undefined;
+  let resolveSkipped: 'busy' | undefined;
+  let via: 'first_fetch' | 'after_resolve' | 'after_resolve_user_initiated' = 'first_fetch';
+  let abortTimer: ReturnType<typeof setTimeout> | undefined;
   try {
+    if (typeof args.timeoutMs === 'number' && Number.isFinite(args.timeoutMs) && args.timeoutMs > 0) {
+      const remainingMs = args.timeoutMs - (Date.now() - startedAt);
+      if (remainingMs <= 0) {
+        timedOut = true;
+        controller.abort();
+        throw new Error('Inbound media download deadline exceeded before decrypt');
+      }
+      abortTimer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, remainingMs);
+    }
     const noopQpl = {
       addAnnotations() {
         return this;
@@ -174,22 +264,227 @@ export async function downloadMediaInPage(args: {
         return this;
       },
     };
-    const decrypted = await w.require('WAWebDownloadManager').downloadManager.downloadAndMaybeDecrypt({
-      directPath: msg.directPath,
-      encFilehash: msg.encFilehash,
-      filehash: msg.filehash,
-      mediaKey: msg.mediaKey,
-      mediaKeyTimestamp: msg.mediaKeyTimestamp,
-      type: msg.type,
-      mimetype: msg.mimetype,
-      signal: new AbortController().signal,
-      downloadQpl: noopQpl,
-    });
+    const validMmsTypes = new Set([
+      'image',
+      'video',
+      'audio',
+      'ptt',
+      'document',
+      'sticker',
+      'gif',
+      'ptv',
+      'product',
+      'newsletter-image',
+      'newsletter-video',
+      'newsletter-audio',
+      'newsletter-ptt',
+      'newsletter-document',
+      'newsletter-sticker',
+      'newsletter-gif',
+      'newsletter-ptv',
+      'newsletter-product',
+    ]);
+    const isUsableMediaType = (value: unknown): value is string =>
+      typeof value === 'string' && validMmsTypes.has(value);
+    let mediaType: string | undefined;
+    try {
+      const resolved = w.require('WAWebMmsMediaTypes')?.getMsgMediaType?.(msg);
+      if (isUsableMediaType(resolved)) mediaType = resolved;
+    } catch {
+      // Fall back below when WAWebMmsMediaTypes is unavailable or rejects the message shape.
+    }
+    if (!mediaType && isUsableMediaType(msg.mediaData.type)) {
+      mediaType = msg.mediaData.type;
+    }
+    if (!mediaType && isUsableMediaType(msg.type)) {
+      mediaType = msg.type;
+    }
+    if (!mediaType && msg.type === 'instant_image') {
+      mediaType = 'image';
+    } else if (!mediaType && msg.type === 'instant_video') {
+      mediaType = 'video';
+    } else if (!mediaType) {
+      const headerType = msg.interactiveHeader?.mediaType;
+      if (typeof headerType === 'string') {
+        const lower = headerType.toLowerCase();
+        if (lower === 'image' || lower === 'video' || lower === 'document' || lower === 'product') {
+          mediaType = lower;
+        }
+      }
+      if (!mediaType && typeof msg.mimetype === 'string') {
+        const mime = msg.mimetype.trim().toLowerCase();
+        if (mime.startsWith('image/')) mediaType = 'image';
+        else if (mime.startsWith('video/')) mediaType = 'video';
+        else if (mime.startsWith('audio/')) mediaType = 'audio';
+        else if (mime) mediaType = 'document';
+      }
+    }
+    if (!mediaType) {
+      mediaType = msg.type;
+    }
+    const directFetch = (): Promise<ArrayBuffer> => {
+      // Encrypted WhatsApp media carries AES-256-CBC PKCS#7 padding (up to 16 bytes) plus a 10-byte HMAC-SHA256 MAC.
+      const wireMaxBytes = msg.mediaKey ? args.maxBytes + 26 : args.maxBytes;
+      return w.require('WAWebDownloadManager').downloadManager.downloadAndMaybeDecrypt({
+        directPath: msg.directPath,
+        encFilehash: msg.encFilehash,
+        filehash: msg.filehash,
+        mediaKey: msg.mediaKey,
+        mediaKeyTimestamp: msg.mediaKeyTimestamp,
+        ...(msg.staticUrl ? { staticUrl: msg.staticUrl } : {}),
+        type: mediaType,
+        mimetype: msg.mimetype,
+        signal: controller.signal,
+        onProgress: (progress: unknown) => {
+          if (!progress || typeof progress !== 'object') return;
+          const p = progress as { loaded?: unknown; total?: unknown };
+          const total = typeof p.total === 'number' && Number.isFinite(p.total) ? p.total : 0;
+          const loaded = typeof p.loaded === 'number' && Number.isFinite(p.loaded) ? p.loaded : 0;
+          const observed = Math.max(total, loaded);
+          if (observed > wireMaxBytes) {
+            overCapSize = observed;
+            controller.abort();
+          }
+        },
+        downloadQpl: noopQpl,
+      });
+    };
+    const stepLimit =
+      typeof args.maxResolveSteps === 'number' && Number.isFinite(args.maxResolveSteps) && args.maxResolveSteps >= 1
+        ? Math.floor(args.maxResolveSteps)
+        : 1;
+    const stepWindow = window as unknown as { __openwaInboundResolveSteps?: number };
+    const runResolveStep = async (opts: object): Promise<boolean> => {
+      if (controller.signal.aborted) {
+        return false;
+      }
+      const active =
+        typeof stepWindow.__openwaInboundResolveSteps === 'number' &&
+        Number.isFinite(stepWindow.__openwaInboundResolveSteps) &&
+        stepWindow.__openwaInboundResolveSteps > 0
+          ? stepWindow.__openwaInboundResolveSteps
+          : 0;
+      if (active >= stepLimit) {
+        resolveSkipped = 'busy';
+        return false;
+      }
+      stepWindow.__openwaInboundResolveSteps = active + 1;
+      let decremented = false;
+      const done = (): void => {
+        if (decremented) return;
+        decremented = true;
+        const nowCount =
+          typeof stepWindow.__openwaInboundResolveSteps === 'number' &&
+          Number.isFinite(stepWindow.__openwaInboundResolveSteps)
+            ? stepWindow.__openwaInboundResolveSteps
+            : 0;
+        stepWindow.__openwaInboundResolveSteps = nowCount > 1 ? nowCount - 1 : 0;
+      };
+      let step: Promise<unknown>;
+      try {
+        step = Promise.resolve(msg.downloadMedia(opts));
+      } catch {
+        done();
+        return true;
+      }
+      if (controller.signal.aborted) {
+        done();
+        return true;
+      }
+      let onAbort: (() => void) | undefined;
+      const aborted = new Promise<void>(resolve => {
+        onAbort = () => {
+          done();
+          resolve();
+        };
+        controller.signal.addEventListener('abort', onAbort, { once: true });
+      });
+      void step.then(done, done);
+      try {
+        await Promise.race([step, aborted]);
+      } catch {
+        // Swallow page-step rejections so the bounded direct fetch decides.
+      } finally {
+        if (onAbort) controller.signal.removeEventListener('abort', onAbort);
+      }
+      return true;
+    };
+    let decrypted: ArrayBuffer;
+    try {
+      decrypted = await directFetch();
+    } catch (firstError) {
+      if (overCapSize > 0 || timedOut || stageAtEntry === 'RESOLVED') {
+        throw firstError;
+      }
+      if (!(await runResolveStep({ downloadEvenIfExpensive: true, rmrReason: 1 }))) {
+        throw firstError;
+      }
+      if (timedOut) {
+        throw firstError;
+      }
+      stageAfterResolve = msg.mediaData.mediaStage;
+      if (stageAfterResolve === 'REUPLOADING') {
+        return { unavailable: 'reuploading', stageAtEntry, stageAfterResolve, elapsedMs: elapsedMs() };
+      }
+      const postResolveSize = knownOverCapSize();
+      if (postResolveSize > 0) {
+        return { mimetype: msg.mimetype, filename: msg.filename, sizeBytes: postResolveSize, data: '' };
+      }
+      try {
+        decrypted = await directFetch();
+        via = 'after_resolve';
+      } catch (secondError) {
+        if (overCapSize > 0 || timedOut || stageAfterResolve === 'RESOLVED') {
+          throw secondError;
+        }
+        if (!(await runResolveStep({ downloadEvenIfExpensive: true, rmrReason: 1, isUserInitiated: true }))) {
+          throw secondError;
+        }
+        if (timedOut) {
+          throw secondError;
+        }
+        stageAfterResolve = msg.mediaData.mediaStage;
+        if (stageAfterResolve === 'REUPLOADING') {
+          return { unavailable: 'reuploading', stageAtEntry, stageAfterResolve, elapsedMs: elapsedMs() };
+        }
+        const postControlSize = knownOverCapSize();
+        if (postControlSize > 0) {
+          return { mimetype: msg.mimetype, filename: msg.filename, sizeBytes: postControlSize, data: '' };
+        }
+        decrypted = await directFetch();
+        via = 'after_resolve_user_initiated';
+      }
+    }
+    if (overCapSize > 0) {
+      return { mimetype: msg.mimetype, filename: msg.filename, sizeBytes: overCapSize, data: '' };
+    }
     const meta = { mimetype: msg.mimetype, filename: msg.filename, sizeBytes: decrypted.byteLength };
     if (meta.sizeBytes > args.maxBytes) return { ...meta, data: '' };
-    return { ...meta, data: await w.WWebJS.arrayBufferToBase64Async(decrypted) };
+    return {
+      ...meta,
+      data: await w.WWebJS.arrayBufferToBase64Async(decrypted),
+      ...(stageAtEntry !== 'RESOLVED' ? { stageAtEntry, via } : {}),
+    };
   } catch (e) {
-    if ((e as { status?: number } | null)?.status === 404) return undefined;
+    if (overCapSize > 0) {
+      return { mimetype: msg.mimetype, filename: msg.filename, sizeBytes: overCapSize, data: '' };
+    }
+    if (timedOut) {
+      const build = (window as unknown as { Debug?: { VERSION?: unknown } }).Debug?.VERSION;
+      throw new Error(`Inbound media download timed out after ${args.timeoutMs}ms (WhatsApp Web ${String(build)})`, {
+        cause: e,
+      });
+    }
+    if ((e as { status?: number } | null)?.status === 404) {
+      return {
+        unavailable: 'not_found',
+        stageAtEntry,
+        ...(stageAfterResolve !== undefined ? { stageAfterResolve } : {}),
+        status: 404,
+        ...(resolveSkipped !== undefined ? { resolveSkipped } : {}),
+        elapsedMs: elapsedMs(),
+      };
+    }
     // WhatsApp Web's rejection classes are minified, and puppeteer rebuilds a page exception from the class
     // name alone (`t: t`). Name the rejection here, with the build it came from, from whatever it carries:
     // a name and message, the class and a status, or a bare string.
@@ -209,20 +504,34 @@ export async function downloadMediaInPage(args: {
     throw new Error(`${summary || 'unknown rejection'} (WhatsApp Web ${String(build)})`, {
       cause: e,
     });
+  } finally {
+    if (abortTimer !== undefined) clearTimeout(abortTimer);
   }
+}
+
+/** Whether a rejection from {@link downloadMediaInPage} came from its in-page deadline abort. */
+export function isPageMediaDownloadTimeout(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /Inbound media download timed out after \d+ms/.test(message);
 }
 
 /** Download a message's media through {@link downloadMediaInPage}, on the page that delivered it. */
 export async function downloadCappedMedia(
   msg: Message,
   maxBytes: number,
-): Promise<PageMediaDownload | null | undefined> {
+  timeoutMs: number,
+): Promise<PageMediaDownload | PageMediaUnavailable | undefined> {
   const { pupPage } = (
     msg as unknown as {
       client: { pupPage: { evaluate: <T, A>(fn: (arg: A) => Promise<T>, arg: A) => Promise<T> } };
     }
   ).client;
-  return pupPage.evaluate(downloadMediaInPage, { msgId: readWid(msg.id) ?? '', maxBytes });
+  return pupPage.evaluate(downloadMediaInPage, {
+    msgId: readWid(msg.id) ?? '',
+    maxBytes,
+    timeoutMs,
+    maxResolveSteps: inboundMediaConcurrency(),
+  });
 }
 
 /**
@@ -245,20 +554,12 @@ export async function loadRemoteMedia(url: string, sessionProxyUrl: string | und
   // Fetch through the SSRF-guarded path: it validates the host, pins a direct or SOCKS connection to
   // the vetted IP (so a DNS rebind can't redirect it to an internal target between check and connect;
   // an HTTP/HTTPS session proxy resolves the name itself, so nothing is pinned there), caps bytes,
-  // and refuses redirects. We then build the MessageMedia from the returned bytes — NOT via
+  // and validates every redirect hop. We then build the MessageMedia from the returned bytes — NOT via
   // MessageMedia.fromUrl, whose bundled node-fetch performs its own unpinned DNS re-resolution.
   // `sessionProxyUrl` routes the fetch through this session's egress proxy (#1626); the browser's
   // own requests already ride Chromium's --proxy-server, this one is made by the gateway itself.
   const { data, mimetype } = await loadRemoteMediaBuffer(url, sessionProxyUrl);
-  // The pathname keeps its percent-encoding, and the recipient would see `Laporan%20Bulanan.pdf`. A
-  // malformed escape keeps the raw name, and a decoded slash is replaced so the label stays one name.
-  let filename = new URL(url).pathname.split('/').pop() || undefined;
-  try {
-    filename = filename && decodeURIComponent(filename).replace(/[/\\]/g, '_');
-  } catch {
-    // URIError: keep the raw basename.
-  }
-  return new MessageMedia(mimetype || 'application/octet-stream', data.toString('base64'), filename);
+  return new MessageMedia(mimetype || 'application/octet-stream', data.toString('base64'), filenameFromUrl(url));
 }
 
 /**
@@ -281,14 +582,14 @@ export function isQuoteUnresolvedError(err: unknown): boolean {
   return err instanceof Error && err.message.includes('Could not get the quoted message');
 }
 
-/** What fluent-ffmpeg throws when the ffmpeg of this host cannot run: not found, not startable, killed, no webp muxer. */
-const FFMPEG_UNUSABLE =
-  /^(?:Cannot find ffmpeg$|spawn .+ E[A-Z]+$|ffmpeg was killed with signal |Output formats? .+ not available$)/;
-/** What fluent-ffmpeg throws when ffmpeg ran and refused: it exited with an error, or the declared type is no format it reads. */
-const FFMPEG_REFUSED = /^(?:ffmpeg exited with code \d+|Input formats? .+ not available$)/;
-/** ffmpeg's own words when its build takes none of the options whatsapp-web.js passes, or cannot open its output. */
+/** ffmpeg's own words when its build takes none of the options passed, or cannot open its output. */
 const FFMPEG_OWN_OPTIONS =
   /Unrecognized option|Error splitting the argument list|Unknown encoder|Error opening output file/;
+/** ffmpeg's own words when the build lacks the webp muxer. */
+const FFMPEG_UNUSABLE_OUTPUT =
+  /Unknown output format|Requested output format .+ is not a suitable output format|Output formats? .+ not available/;
+/** ffmpeg's message when stripping audio leaves no stream (for example an audio-only container declared as video/*). */
+const FFMPEG_NO_OUTPUT_STREAM = /Output file(?:\s+#\d+)? does not contain any stream/;
 
 /**
  * Build a MessageMedia from a MediaInput (URL → fetched, base64/Buffer → wrapped).
@@ -306,6 +607,7 @@ export async function toMessageMedia(
   sessionProxyUrl: string | undefined,
   opts?: { trustDeclaredType?: boolean; fallbackType?: string },
 ): Promise<MessageMedia> {
+  const normalizeMediaType = (value?: string): string => (value ?? '').split(';', 1)[0].trim().toLowerCase();
   if (typeof media.data === 'string' && isHttpUrl(media.data)) {
     const fetched = await loadRemoteMedia(media.data, sessionProxyUrl);
     // `loadRemoteMedia` derives both fields from the response (content-type, URL basename) because
@@ -320,13 +622,12 @@ export async function toMessageMedia(
     // image/* or video/* would otherwise be discarded — whatsapp-web.js then rejects the format
     // before running the sticker conversion. Fall back ONLY in that one shape: remote URL +
     // trustDeclaredType:false + generic fetched type + convertible declared type. Canonicalize the
-    // value handed downstream (lowercased, params stripped) so a mixed-case declared type is
+    // value handed downstream (lowercased, params stripped) so a mixed-case or parameterized type is
     // normalized exactly once. A declared image/webp IS accepted here when the fetched response
     // carries no usable MIME — the caller is asserting what the bytes actually are, so trusting it
     // only in the generic-fetched shape can't bypass the sticker conversion the way globally
     // trusting a declared WebP over a specific fetched type would. Arbitrary application/* is
     // rejected (e.g. the DTO's own octet-stream placeholder, or application/pdf).
-    const normalizeMediaType = (value?: string): string => (value ?? '').split(';', 1)[0].trim().toLowerCase();
     const fetchedType = normalizeMediaType(fetched.mimetype);
     const declaredType = normalizeMediaType(media.mimetype);
     const fetchedTypeIsGeneric =
@@ -334,6 +635,8 @@ export async function toMessageMedia(
     const declaredTypeIsConvertible = declaredType.startsWith('image/') || declaredType.startsWith('video/');
     if (opts?.trustDeclaredType === false && fetchedTypeIsGeneric && declaredTypeIsConvertible) {
       fetched.mimetype = declaredType;
+    } else if (opts?.trustDeclaredType === false && fetchedType) {
+      fetched.mimetype = fetchedType;
     }
     // An image, video or audio route already says what kind of media it carries. When neither the
     // caller nor the host says more (the placeholder over an empty or generic response, the S3
@@ -349,7 +652,9 @@ export async function toMessageMedia(
     return fetched;
   }
   const data = typeof media.data === 'string' ? media.data : media.data.toString('base64');
-  return new MessageMedia(media.mimetype, data, media.filename);
+  const mimetype =
+    opts?.trustDeclaredType === false ? normalizeMediaType(media.mimetype) || media.mimetype : media.mimetype;
+  return new MessageMedia(mimetype, data, media.filename);
 }
 
 /**
@@ -418,13 +723,20 @@ export const PAGE_RELOADED_DURING_SEND_MESSAGE =
   'WhatsApp Web reloaded its page while the message was being sent, and it may or may not have been sent. ' +
   'Check the chat before sending it again.';
 
+/** The same answer when the session left `ready` after that attempt: a disconnect, a stop or a logout. */
+export const SESSION_LOST_DURING_SEND_MESSAGE =
+  'The session was disconnected or stopped while the message was being sent, and it may or may not have been sent. ' +
+  'Check the chat before sending it again.';
+
 /**
- * A not-ready refusal as a send answers it once an attempt has run. The reload refusal carries a `code` and
- * `retryAfterSeconds` that tell a client to ask again, which is right only for a request that sent nothing, so here
- * it becomes a plain not-ready 409 that says the message may have been sent. Any other refusal is returned as it is.
+ * A not-ready refusal as a send answers it once an attempt has run. The refusal of a request that sent nothing says
+ * only that the session is not connected, and the reload one carries a `code` and `retryAfterSeconds` that tell a
+ * client to ask again, so here either becomes a plain not-ready 409 that says the message may have been sent. Any
+ * other error is returned as it is.
  */
 function afterAttempt<T>(error: T): T | EngineNotReadyError {
-  return error instanceof EnginePageReloadingError ? new EngineNotReadyError(PAGE_RELOADED_DURING_SEND_MESSAGE) : error;
+  if (error instanceof EnginePageReloadingError) return new EngineNotReadyError(PAGE_RELOADED_DURING_SEND_MESSAGE);
+  return error instanceof EngineNotReadyError ? new EngineNotReadyError(SESSION_LOST_DURING_SEND_MESSAGE) : error;
 }
 
 /**
@@ -505,19 +817,19 @@ export class WwebjsMessaging {
         throw markNothingSent(new EnginePageReloadingError());
       if (isProtocolTimeout(error))
         throw new EngineNotSentError(`WhatsApp Web did not answer the ${context} read in time`);
-      throw error;
+      throw markNothingSent(error);
     }
   }
 
   // Cache of resolved individual recipients: `<phone>@c.us` -> the id `sendMessage` accepts (a
-  // `<lid>@lid` for a migrated contact, or the confirmed `@c.us` for a non-migrated one). `getNumberId`
-  // is a rate-limited WhatsApp Web existence probe that also throws intermittently, so caching every
-  // confirmed resolution keeps ordinary sends from re-probing on each message (#580). A `@lid` is
-  // stable; a stale entry (a contact that migrates mid-session) self-heals via the retry in
-  // `sendResolved`.
+  // `<lid>@lid` for a migrated contact, or the confirmed `@c.us` for a non-migrated one), together
+  // with when it was resolved. `getNumberId` is a rate-limited WhatsApp Web existence probe that
+  // also throws intermittently, so caching confirmed resolutions for RESOLVED_SEND_IDS_TTL_MS keeps
+  // ordinary sends from re-probing on each message (#580) while still re-checking recycled numbers.
+  // A mid-window migration also self-heals via the retry in `sendResolved`.
   // LRU-bounded at RESOLVED_SEND_IDS_MAX entries so a long-lived session addressing fresh numbers
   // cannot grow memory without bound; evicting an entry also drops it from `unreportedLids`.
-  private readonly resolvedSendIds = new Map<string, string>();
+  private readonly resolvedSendIds = new Map<string, { id: string; resolvedAt: number }>();
   // The `<phone>@c.us` keys of the cache above whose `@lid` the mapping store has not taken (its write failed):
   // the next send reports the pair again, so a failed write costs one more write, not a fresh probe.
   private readonly unreportedLids = new Set<string>();
@@ -526,11 +838,12 @@ export class WwebjsMessaging {
    * Resolve an individual (`@c.us`) recipient to the id whatsapp-web.js will accept. WhatsApp has
    * migrated some contacts to privacy-id addressing, for which `sendMessage` throws `No LID for user`
    * on the phone WID but accepts the `@lid` that `getNumberId` returns (#573). Any server-confirmed
-   * resolution (a distinct `@lid` OR a confirmed non-migrated `@c.us`) is cached, since it is stable
-   * and re-probing costs a rate-limited round-trip (#580); a `null`/thrown lookup is NOT cached so an
+   * resolution (a distinct `@lid` OR a confirmed non-migrated `@c.us`) is cached for
+   * RESOLVED_SEND_IDS_TTL_MS so ordinary sends avoid rate-limited round-trips (#580) without pinning
+   * recycled numbers for the lifetime of a connection; a `null`/thrown lookup is NOT cached so an
    * unregistered or transiently-flaky contact keeps being retried. Groups/channels and already-`@lid`
-   * targets are returned unchanged, and any resolution failure falls back to the original id so a send
-   * is never blocked on it.
+   * targets are returned unchanged, and any resolution failure falls back to the previously cached
+   * id (if expired) or the original id so a send is never blocked on it.
    */
   async resolveSendId(chatId: string): Promise<string> {
     return (await this.lookupSendId(chatId)).id;
@@ -538,7 +851,8 @@ export class WwebjsMessaging {
 
   /**
    * {@link resolveSendId} together with whether the lookup answered. A `getNumberId` that threw says nothing
-   * about the recipient: the id is then the unresolved one, and `failure` is what the lookup threw.
+   * about the recipient: the id is then the expired cached id (if one existed) or the unresolved one, and
+   * `failure` is what the lookup threw.
    */
   private async lookupSendId(recipient: string): Promise<{ id: string; answered: boolean; failure?: unknown }> {
     // Every spelling of a phone id (the `s.whatsapp.net` dialect, upper case, a `:device` suffix) names one recipient,
@@ -549,11 +863,14 @@ export class WwebjsMessaging {
     const chatId = toNeutralJid(recipient);
     const cached = this.resolvedSendIds.get(chatId);
     if (cached) {
-      // Touch recency so active recipients stay in the cache.
-      this.resolvedSendIds.delete(chatId);
-      this.resolvedSendIds.set(chatId, cached);
-      if (this.unreportedLids.delete(chatId)) this.reportLid(chatId, cached);
-      return { id: cached, answered: true };
+      const age = Date.now() - cached.resolvedAt;
+      if (age >= 0 && age < RESOLVED_SEND_IDS_TTL_MS) {
+        // Touch recency so active recipients stay in the cache without extending the resolution TTL.
+        this.resolvedSendIds.delete(chatId);
+        this.resolvedSendIds.set(chatId, cached);
+        if (this.unreportedLids.delete(chatId)) this.reportLid(chatId, cached.id);
+        return { id: cached.id, answered: true };
+      }
     }
     try {
       const wid = await this.host.getNumberId(chatId);
@@ -562,9 +879,13 @@ export class WwebjsMessaging {
         if (wid.endsWith('@lid')) this.reportLid(chatId, wid);
         return { id: wid, answered: true };
       }
+      if (cached && this.resolvedSendIds.get(chatId) === cached) {
+        this.resolvedSendIds.delete(chatId);
+        this.unreportedLids.delete(chatId);
+      }
       return { id: chatId, answered: true };
     } catch (failure) {
-      return { id: chatId, answered: false, failure };
+      return { id: cached ? cached.id : chatId, answered: false, failure };
     }
   }
 
@@ -584,7 +905,8 @@ export class WwebjsMessaging {
 
   private rememberResolvedSendId(chatId: string, wid: string): void {
     this.resolvedSendIds.delete(chatId);
-    this.resolvedSendIds.set(chatId, wid);
+    this.resolvedSendIds.set(chatId, { id: wid, resolvedAt: Date.now() });
+    this.unreportedLids.delete(chatId);
     while (this.resolvedSendIds.size > RESOLVED_SEND_IDS_MAX) {
       const oldest = this.resolvedSendIds.keys().next().value;
       if (oldest === undefined) break;
@@ -628,7 +950,7 @@ export class WwebjsMessaging {
     const store = this.host.config.lidMappingStore;
     if (!store) return;
     const failed = (): void => {
-      if (this.resolvedSendIds.get(chatId) === wid) this.unreportedLids.add(chatId);
+      if (this.resolvedSendIds.get(chatId)?.id === wid) this.unreportedLids.add(chatId);
     };
     const phone = userPart(chatId);
     void Promise.resolve(store.findPhoneForLid?.(wid))
@@ -691,6 +1013,15 @@ export class WwebjsMessaging {
     handed?: { to?: string },
   ): Promise<T> {
     if (quotedMessageId) ensureSendable(chatId, 'reply');
+    // WhatsApp Web builds no id from such digits and throws inside the page, so nothing is sent.
+    if (parseWaId(chatId).kind === 'user' && !canBePhoneNumber(phoneDigits(chatId))) {
+      throw markNothingSent(
+        new RecipientUnreachableError(
+          chatId,
+          `${chatId} names no WhatsApp account: write the number starting with its country code`,
+        ),
+      );
+    }
     const to = await this.resolveSendId(chatId);
     // The lookup is an await a teardown can land in, and resolveSendId answers a failed lookup with the
     // unresolved id. The reply and forward legs send through the Message's own client, which the host's
@@ -922,74 +1253,100 @@ export class WwebjsMessaging {
     ensureSendable(chatId, 'sticker');
     // Keep the fetched content-type for a remote URL: here the mimetype selects the conversion, and
     // whatsapp-web.js returns the media unconverted once it reads as webp (Util.formatImageToWebpSticker).
-    const messageMedia = await toMessageMedia(media, this.host.config.proxy?.url, { trustDeclaredType: false });
+    let messageMedia = await toMessageMedia(media, this.host.config.proxy?.url, { trustDeclaredType: false });
     // whatsapp-web.js converts only a type it reads as an image or a video, and throws a bare 'Invalid media format'
     // for anything else before the page send (Util.formatToWebpSticker): a 500 the send breaker counted. Same test as
     // the library's, refused as the 400 Baileys gives.
-    const type = messageMedia.mimetype ?? '';
-    if (!type.includes('image') && !type.includes('video')) {
+    const rawType = messageMedia.mimetype ?? '';
+    const mediaType = rawType.split(';', 1)[0].trim().toLowerCase();
+    if (!mediaType.startsWith('image/') && !mediaType.startsWith('video/')) {
       throw markNothingSent(
         new BadRequestException(
-          `A sticker must be an image or a video whatsapp-web.js can convert. Received '${type}'.`,
+          `A sticker must be an image or a video whatsapp-web.js can convert. Received '${rawType}'.`,
         ),
       );
     }
 
-    // The library converts a video with the ffmpeg of this host, inside sendMessage and before it calls the page.
-    // It exports nothing to run that apart from the send, so a failure of it is told by what it throws. A retry
-    // after "No LID for user" follows an attempt that reached the page, so it proves nothing about the message.
-    let attempts = 0;
+    // Convert video stickers through our bounded ffmpeg runner before handing them to whatsapp-web.js
+    // as image/webp so the library never invokes its unbounded fluent-ffmpeg helper.
+    if (mediaType.startsWith('video/')) {
+      messageMedia = await this.convertVideoSticker(messageMedia);
+    }
+
     const handed: { to?: string } = {};
     const msg = await this.sendResolved(
       chatId,
-      to => {
-        const retry = attempts++ > 0;
-        return this.client()
-          .sendMessage(to, messageMedia, {
-            sendMediaAsSticker: true,
-            ...this.quoteOptions(media.quotedMessageId),
-            // Same options bag every other media send uses, so the library tags a sticker exactly as it
-            // tags an image. Omitted when empty to leave an untagged sticker call unchanged.
-            ...(media.mentions?.length ? { mentions: neutralMentions(media.mentions) } : {}),
-          })
-          .catch((error: unknown) => {
-            const conversion = this.videoStickerConversionFailure(error);
-            if (!conversion) throw error;
-            throw retry ? markOutcomeUnknown(conversion) : markNothingSent(conversion);
-          });
-      },
+      to =>
+        this.client().sendMessage(to, messageMedia, {
+          sendMediaAsSticker: true,
+          ...this.quoteOptions(media.quotedMessageId),
+          // Same options bag every other media send uses, so the library tags a sticker exactly as it
+          // tags an image. Omitted when empty to leave an untagged sticker call unchanged.
+          ...(media.mentions?.length ? { mentions: neutralMentions(media.mentions) } : {}),
+        }),
       media.quotedMessageId,
       handed,
     );
     return this.resolvedResult(chatId, handed.to, toMessageResult(msg));
   }
 
-  /**
-   * What a failed ffmpeg conversion of a video sticker answers, or `undefined` for an error that is not one. The
-   * conversion runs before whatsapp-web.js calls the page, so its failure says nothing about the account or the message
-   * and must not count toward the send breaker. ffmpeg refusing the video (corrupt, an unsupported codec, a declared
-   * type it has no format for) is the caller's 400. A host with no ffmpeg, one that cannot start it, or one whose build
-   * takes none of the options the library passes (an ffmpeg that no longer reads `-vsync`) is a 503, and the reason
-   * goes to the log. The match is on the text of fluent-ffmpeg and of ffmpeg, so a host fault worded differently
-   * answers 400 until its words are added here.
-   */
-  private videoStickerConversionFailure(error: unknown): Error | undefined {
-    // Read the message by shape: an error that Node's own child_process raised can come from another realm.
-    const message = (error as { message?: unknown } | null | undefined)?.message;
-    if (typeof message !== 'string') return undefined;
-    const refused = FFMPEG_REFUSED.test(message);
-    if (!refused && !FFMPEG_UNUSABLE.test(message)) return undefined;
-    if (refused && !FFMPEG_OWN_OPTIONS.test(message)) {
-      return new BadRequestException(`The video could not be converted to a sticker: ${message.slice(0, 300)}`);
+  private async convertVideoSticker(media: MessageMedia): Promise<MessageMedia> {
+    const base64Data = media.data.replace(/^data:[^,]*;base64,/i, '');
+    try {
+      return await runWithVideoStickerLimiter(async () => {
+        const input = Buffer.from(base64Data, 'base64');
+        if (input.length === 0) {
+          throw markNothingSent(new BadRequestException('The video sticker payload did not decode to any bytes.'));
+        }
+        const webp = await convertVideoToWebpSticker(input);
+        return new MessageMedia('image/webp', webp.toString('base64'), media.filename);
+      });
+    } catch (error) {
+      if (error instanceof BadRequestException) throw error;
+      throw markNothingSent(this.classifyBoundedVideoStickerError(error));
     }
-    this.host.logger.warn('ffmpeg could not convert a video sticker on this host', {
-      sessionId: this.host.config.sessionId,
-      reason: message.slice(0, 500),
-    });
-    return new EngineNotSentError(
-      'The ffmpeg of this host could not convert the video to a sticker, so nothing was sent. The reason is in the ' +
-        'gateway log; a video sticker needs a working ffmpeg on the host.',
-    );
+  }
+
+  private classifyBoundedVideoStickerError(error: unknown): Error {
+    if (error instanceof Error && error.message === 'ConcurrencyLimiter queue full') {
+      return new EngineNotSentError('Video sticker conversion is busy, so nothing was sent. Retry shortly.');
+    }
+    if (
+      error instanceof Error &&
+      (error.message === 'ConcurrencyLimiter closed' || error.message === 'Media conversion aborted during shutdown')
+    ) {
+      return new EngineNotSentError('Video sticker conversion is shutting down, so nothing was sent. Retry shortly.');
+    }
+    if (error instanceof FfmpegSpawnError) {
+      this.host.logger.warn('ffmpeg could not convert a video sticker on this host', {
+        sessionId: this.host.config.sessionId,
+        reason: error.message.slice(0, 500),
+      });
+      return new EngineNotSentError(
+        'The ffmpeg of this host could not convert the video to a sticker, so nothing was sent. The reason is in the ' +
+          'gateway log; a video sticker needs a working ffmpeg on the host.',
+      );
+    }
+    if (error instanceof FfmpegConversionError) {
+      const detail = error.detail;
+      const reason = detail ? `${error.message}: ${detail}` : error.message;
+      const hostFault =
+        error.message === 'ffmpeg exited with code null' ||
+        (!FFMPEG_NO_OUTPUT_STREAM.test(detail) &&
+          (FFMPEG_OWN_OPTIONS.test(detail) || FFMPEG_UNUSABLE_OUTPUT.test(detail)));
+      if (hostFault) {
+        this.host.logger.warn('ffmpeg could not convert a video sticker on this host', {
+          sessionId: this.host.config.sessionId,
+          reason: reason.slice(0, 500),
+        });
+        return new EngineNotSentError(
+          'The ffmpeg of this host could not convert the video to a sticker, so nothing was sent. The reason is in the ' +
+            'gateway log; a video sticker needs a working ffmpeg on the host.',
+        );
+      }
+      return new BadRequestException(`The video could not be converted to a sticker: ${reason.slice(0, 300)}`);
+    }
+    return error instanceof Error ? error : new Error(String(error));
   }
 
   async sendPollMessage(chatId: string, poll: PollInput): Promise<MessageResult> {
@@ -1332,6 +1689,8 @@ export class WwebjsMessaging {
       out.isGroup = chatId.endsWith('@g.us');
       out.isStatusBroadcast = chatId === 'status@broadcast';
       out.kind = chatKind(chatId);
+      // As on the live path: the copy of a status is no status of its own.
+      if (out.isStatusBroadcast && out.hdCopyOf) continue;
       // buildIncomingMessageBase only fills `contact` from the raw payload's synchronous
       // notifyName, which is frequently absent on a history-fetched message object (unlike a
       // freshly delivered one). Without this, a group participant not in the account's own
@@ -1424,25 +1783,14 @@ export class WwebjsMessaging {
     forEveryone: boolean = true,
   ): Promise<{ id?: string; engineChatId: string }> {
     this.host.ensureReady();
-    // NOTE: do NOT resolve chatId to @lid here — delete operates on the found message's own key, not
+    // NOTE: do NOT resolve chatId to @lid here - delete operates on the found message's own key, not
     // this chatId, so LID-resolving the lookup gives no benefit and would miss a message stored under
     // the pre-migration @c.us chat (#583).
     // The message is found by its serialized id or by the bare key id, but its row is keyed by the serialized one,
     // which is what the caller needs to clear the stored copy, with the chat it is stored under (as the inbound
     // mapper derives it).
     const deleted = await withPageWrite(this.host, 'deleteMessage', async () => {
-      const chat = await this.client()
-        .getChatById(chatId)
-        .catch(error => recoverGroupChatById(this.host, 'deleteMessage', chatId, error));
-      if (!chat) {
-        throw new MessageNotFoundError(messageId, chatId);
-      }
-      const messages = await chat.fetchMessages({ limit: 100 });
-      const message = messages.find(m => m.id._serialized === messageId || m.id.id === messageId);
-      if (!message) {
-        throw new MessageNotFoundError(messageId, chatId);
-      }
-      this.host.ensureReady();
+      const message = await this.findInFetchWindow(chatId, messageId);
       await message.delete(forEveryone);
       return { id: readWid(message.id), engineChatId: message.fromMe ? message.to : message.from };
     });
@@ -1457,18 +1805,7 @@ export class WwebjsMessaging {
     // this chatId, so LID-resolving the lookup would miss a message stored under the pre-migration
     // @c.us chat (#583).
     const edited = await withPageWrite(this.host, 'editMessage', async () => {
-      const chat = await this.client()
-        .getChatById(chatId)
-        .catch(error => recoverGroupChatById(this.host, 'editMessage', chatId, error));
-      if (!chat) {
-        throw new MessageNotFoundError(messageId, chatId);
-      }
-      const messages = await chat.fetchMessages({ limit: 100 });
-      const message = messages.find(m => m.id._serialized === messageId || m.id.id === messageId);
-      if (!message) {
-        throw new MessageNotFoundError(messageId, chatId);
-      }
-      this.host.ensureReady();
+      const message = await this.findInFetchWindow(chatId, messageId);
       // An edit REPLACES the content, so tags are re-applied rather than preserved: omitting mentions
       // drops whatever the original carried. Options omitted entirely when none were asked for.
       const result = await (mentions?.length
@@ -1477,7 +1814,7 @@ export class WwebjsMessaging {
       return { result, engineChatId: message.fromMe ? message.to : message.from };
     });
     if (!edited.result) {
-      // wwebjs RESOLVES null (instead of throwing) when the page-side edit is refused — only the
+      // wwebjs RESOLVES null (instead of throwing) when the page-side edit is refused: only the
       // account's own text messages are editable; surface the refusal, not a phantom success.
       throw new EngineRefusedError(
         `the edit of message ${messageId} was rejected — only the account's own text messages can be edited`,
@@ -1488,12 +1825,11 @@ export class WwebjsMessaging {
   }
 
   /**
-   * Locate a message in the 100-message fetch window shared by react/delete/edit — and now pin.
-   * Deliberately NOT applied to the existing call sites: they differ in whether they tolerate an
-   * unknown chat, and rewriting them is not this change's business.
+   * Locate a message in the 100-message fetch window shared by reply, forward, react, reactions,
+   * delete, edit, vote, pin, and star.
    *
-   * As with those sites, chatId is NOT lid-resolved: the pin acts on the found message's own key,
-   * so resolving would only risk missing a message stored under the pre-migration @c.us chat.
+   * `chatId` is NOT lid-resolved: each action operates on the found message's own key, so resolving
+   * would risk missing a message stored under the pre-migration `@c.us` chat.
    *
    * Readiness is checked again before the message is returned: it acts through the client that read it, so
    * a teardown that landed in the lookup would otherwise reach a closing page.

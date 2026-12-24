@@ -73,6 +73,7 @@ function fixture() {
       return engine;
     }),
     purgeSessionData: jest.fn().mockResolvedValue(undefined),
+    hasAuthCredentials: jest.fn().mockReturnValue(true),
   };
   const errors = new Map<string, string>();
   const state = {
@@ -99,7 +100,7 @@ function fixture() {
     factory as never,
     registry,
     { clear: jest.fn() } as never,
-    {} as never,
+    { drainInboundCommits: jest.fn().mockResolvedValue(true) } as never,
     state as never,
     restrictions as never,
     presence as never,

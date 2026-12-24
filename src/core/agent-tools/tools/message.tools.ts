@@ -32,6 +32,7 @@ import {
 } from '../../../modules/message/dto/message-actions.dto';
 import { MessageDirection } from '../../../modules/message/entities/message.entity';
 import { MESSAGE_REFERENCE_MAX_LENGTH, MESSAGE_TYPE_MAX_LENGTH } from '../../../modules/message/message-window';
+import { NAME_MAX_LENGTH } from '../../../modules/template/dto/template.dto';
 import { chatIdSchema, chatJidSchema } from '../chat-id-schema';
 import { defineTool, refuseUnknownArguments, sessionIdSchema, type AnyToolDescriptor } from '../tool-descriptor';
 
@@ -44,6 +45,7 @@ const sessionId = sessionIdSchema;
 const quotedMessageIdSchema = z
   .string()
   .min(1)
+  .max(CHAT_ID_MAX_LENGTH)
   .optional()
   .describe(
     'Quote an earlier message, making this send a reply. Engine-specific: whatsapp-web.js takes ' +
@@ -150,7 +152,7 @@ const linkPreviewSchema = z
  * syntax. It is declared on each of those schemas, so an agent reads it in the published input, and acted on by
  * withSendIdempotency below.
  */
-const idempotencyKeySchema = z
+export const idempotencyKeySchema = z
   .string()
   .max(IDEMPOTENCY_KEY_MAX_LENGTH)
   .regex(IDEMPOTENCY_KEY_PATTERN, 'must be 1-255 visible ASCII characters')
@@ -159,7 +161,7 @@ const idempotencyKeySchema = z
     'Makes the send safe to retry: pass a string that is unique to this intended send. A retry with the same ' +
       'key and the same arguments returns the first result and sends nothing. The same key with other arguments ' +
       'is refused, and so is a retry while the first call still runs or after a failure that may have sent the ' +
-      'message (check the chat, then send again with a new key). A key lasts 24 hours and belongs to its session.',
+      'message (check the chat, then send again with a new key). A key lasts 24 hours and belongs to its session and API key.',
   );
 
 /** The tools that carry `idempotencyKey`: the REST send routes with an `Idempotency-Key` header, minus poll. */
@@ -185,7 +187,10 @@ const SEND_IDEMPOTENT_TOOLS: ReadonlySet<string> = new Set([
  * a tool call and is refused as reused, not replayed. A call without a key runs untouched; with a key and no
  * store the call is refused, never sent unclaimed.
  */
-function withSendIdempotency(tool: AnyToolDescriptor, store: SendIdempotencyService | undefined): AnyToolDescriptor {
+export function withSendIdempotency(
+  tool: AnyToolDescriptor,
+  store: SendIdempotencyService | undefined,
+): AnyToolDescriptor {
   return {
     ...tool,
     handler: async (input, apiKey, chatScope, signal) => {
@@ -194,7 +199,13 @@ function withSendIdempotency(tool: AnyToolDescriptor, store: SendIdempotencyServ
       if (!store) throw new NotImplementedException('Idempotent sends are not available on this server.');
       const { body } = await runIdempotentSend(
         store,
-        { sessionId: rest.sessionId, key: idempotencyKey, route: `mcp:${tool.name}`, body: rest },
+        {
+          sessionId: rest.sessionId,
+          apiKeyId: apiKey?.id ?? '',
+          key: idempotencyKey,
+          route: `mcp:${tool.name}`,
+          body: rest,
+        },
         () => tool.handler(rest as never, apiKey, chatScope, signal),
       );
       return body;
@@ -303,7 +314,7 @@ export function messageTools(message: MessageService, idempotency?: SendIdempote
       inputSchema: z.object({
         sessionId,
         chatId: chatIdSchema.describe('Chat JID containing the message'),
-        messageId: z.string().min(1).describe('Message ID to get reactions for'),
+        messageId: z.string().min(1).max(CHAT_ID_MAX_LENGTH).describe('Message ID to get reactions for'),
       }),
       handler: input => message.getMessageReactions(input.sessionId, input.chatId, input.messageId),
     }),
@@ -587,8 +598,8 @@ export function messageTools(message: MessageService, idempotency?: SendIdempote
       inputSchema: z.object({
         sessionId,
         chatId: chatJidSchema.describe('Chat JID'),
-        templateId: z.string().optional().describe('Template UUID'),
-        templateName: z.string().optional().describe('Template name slug'),
+        templateId: z.string().max(CHAT_ID_MAX_LENGTH).optional().describe('Template UUID'),
+        templateName: z.string().max(NAME_MAX_LENGTH).optional().describe('Template name slug'),
         vars: z
           .record(z.string(), z.string())
           .optional()
@@ -618,7 +629,7 @@ export function messageTools(message: MessageService, idempotency?: SendIdempote
       inputSchema: z.object({
         sessionId,
         chatId: chatJidSchema.describe('Chat JID'),
-        quotedMessageId: z.string().min(1).describe('ID of the message to quote/reply to'),
+        quotedMessageId: z.string().min(1).max(CHAT_ID_MAX_LENGTH).describe('ID of the message to quote/reply to'),
         text: z.string().min(1).max(MESSAGE_TEXT_MAX_LENGTH).describe('Reply text content'),
         mentions: mentionsSchema,
         idempotencyKey: idempotencyKeySchema,
@@ -642,7 +653,7 @@ export function messageTools(message: MessageService, idempotency?: SendIdempote
         sessionId,
         fromChatId: chatJidSchema.describe('Source chat JID'),
         toChatId: chatJidSchema.describe('Destination chat JID'),
-        messageId: z.string().min(1).describe('ID of the message to forward'),
+        messageId: z.string().min(1).max(CHAT_ID_MAX_LENGTH).describe('ID of the message to forward'),
         idempotencyKey: idempotencyKeySchema,
       }),
       handler: input =>
@@ -663,7 +674,7 @@ export function messageTools(message: MessageService, idempotency?: SendIdempote
       inputSchema: z.object({
         sessionId,
         chatId: chatJidSchema.describe('Chat JID containing the message'),
-        messageId: z.string().min(1).describe('ID of the message to react to'),
+        messageId: z.string().min(1).max(CHAT_ID_MAX_LENGTH).describe('ID of the message to react to'),
         emoji: z
           .string()
           .max(REACTION_EMOJI_MAX_LENGTH)

@@ -11,16 +11,22 @@ import { SendPacingService } from '../message/send-pacing.service';
 import { createLogger } from '../../common/services/logger.service';
 import { EngineNotSupportedError } from '../../common/errors/engine-not-supported.error';
 import { EngineThrottledError } from '../../common/errors/engine-throttled.error';
+import { markNothingSent, provesNothingSent } from '../../common/errors/engine-not-sent.error';
+import { markEngineSendFailure } from '../../common/errors/engine-send-failure';
+import { handOverSend } from '../message/idempotency/run-idempotent-send';
 
 /**
  * Whether a failed paced write provably contacted nobody, so its reserved budget can go back: a
  * client or refusal status (400 bad input, 403 refused, 404 no such group, 409 not ready), a 501
- * for an operation the engine lacks, or a 503 WhatsApp rate limit (EngineThrottledError), which
- * WhatsApp turned away before it ran. Anything else (a 503 deadline that abandoned an IQ still in
- * flight, a dropped socket, a dead page) leaves the outcome unknown, and WhatsApp may already have
- * added the participants, so the batch stays charged.
+ * for an operation the engine lacks, a 503 WhatsApp rate limit (EngineThrottledError), which
+ * WhatsApp turned away before it ran, or an error that proves nothing was handed to WhatsApp
+ * (provesNothingSent, such as the 503 of a page that did not load the bundle a write needs).
+ * Anything else (a 503 deadline that abandoned an IQ still in flight, a dropped socket, a dead page)
+ * leaves the outcome unknown, and WhatsApp may already have added the participants, so the batch
+ * stays charged.
  */
 function contactedNobody(error: unknown): boolean {
+  if (provesNothingSent(error)) return true;
   return (
     error instanceof HttpException &&
     (error.getStatus() < 500 || error instanceof EngineNotSupportedError || error instanceof EngineThrottledError)
@@ -61,7 +67,7 @@ export class GroupService {
     const invalid = participants.filter(p => !isAddressableParticipant(p));
     if (invalid.length) {
       throw new BadRequestException(
-        `Not an individual participant id: ${invalid.join(', ')} — pass a phone number, <phone>@c.us or <lid>@lid`,
+        `Not an individual participant id: ${invalid.join(', ')} — pass a phone number with its country code, <phone>@c.us or <lid>@lid`,
       );
     }
   }
@@ -97,16 +103,19 @@ export class GroupService {
    */
   async createGroup(sessionId: string, name: string, participants: string[]) {
     this.assertAddressableParticipants(participants);
-    const reservation = await this.pacing.assertReachoutAllowed(sessionId, participants);
+    const engine = this.getEngine(sessionId);
+    const reservation = await this.pacing.assertReachoutAllowed(sessionId, participants).catch((error: unknown) => {
+      throw markNothingSent(error);
+    });
     try {
-      return await this.getEngine(sessionId)
-        .createGroup(name, participants)
-        .finally(() => this.engines.groupListings.drop(sessionId));
+      await handOverSend();
+      return await engine.createGroup(name, participants).finally(() => this.engines.groupListings.drop(sessionId));
     } catch (error) {
-      // A refusal invited nobody, so the reserved budget goes back (whatsapp-web.js always 501s here).
-      // An outcome-unknown failure stays charged.
+      // A refusal invited nobody, so the reserved budget goes back, as does a 501 for a whatsapp-web.js build
+      // without the create job or a 503 for a page that did not load its bundle. An outcome-unknown failure stays
+      // charged.
       if (contactedNobody(error)) this.pacing.refundGroupReachouts(sessionId, reservation);
-      throw error;
+      throw provesNothingSent(error) || error instanceof EngineNotSupportedError ? error : markEngineSendFailure(error);
     }
   }
 
@@ -118,7 +127,9 @@ export class GroupService {
   async addParticipants(sessionId: string, groupId: string, participants: string[]) {
     const group = this.groupTarget(groupId);
     this.assertAddressableParticipants(participants);
-    const reservation = await this.pacing.assertReachoutAllowed(sessionId, participants);
+    const reservation = await this.pacing.assertReachoutAllowed(sessionId, participants).catch((error: unknown) => {
+      throw markNothingSent(error);
+    });
     try {
       return await this.getEngine(sessionId)
         .addParticipants(group, participants)

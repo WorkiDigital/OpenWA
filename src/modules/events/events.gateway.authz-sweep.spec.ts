@@ -220,21 +220,20 @@ describe('EventsGateway API-key authorization sweep', () => {
     expect(evictionMessage(sock)).toBe('API key has expired');
   });
 
-  it('evicts a socket that subscribed under a widening the row no longer carries', async () => {
+  it('immediately refuses and disconnects a socket that subscribes after an unseen authorization widening', async () => {
     const { apiKey, rawKey } = await service.createApiKey({ name: 'scoped key', allowedSessions: ['sess-a'] });
     const sock = await connect(rawKey);
 
-    // Unscoped by a write this process never saw, subscribed to every session under it, then put
-    // back. The snapshot matches the row again, but the wildcard rooms the widening granted are
-    // never revisited, so the socket keeps receiving every session's events unless it is evicted.
+    // Widened by a write this process never saw: subscribe rejects immediately instead of granting
+    // rooms under an authorization different from the connect-time snapshot.
     await repo.update({ id: apiKey.id }, { allowedSessions: null });
-    expect((await subscribe(sock, '*', ['*'])).type).toBe('subscribed');
-    await repo.update({ id: apiKey.id }, { allowedSessions: ['sess-a'] });
+    const res = (await subscribe(sock, '*', ['*'])) as WSErrorResponse;
 
-    await sweep();
-
+    expect(res.type).toBe('error');
+    expect(res.code).toBe('UNAUTHORIZED');
+    expect(res.message).toBe('API key authorization changed; please reconnect');
     expect(sock.disconnect).toHaveBeenCalledWith(true);
-    expect(evictionMessage(sock)).toBe('API key authorization changed; please reconnect');
+    expect(sock.join).not.toHaveBeenCalled();
   });
 
   it('evicts when the key was narrowed by a write this process never saw', async () => {
@@ -267,19 +266,19 @@ describe('EventsGateway API-key authorization sweep', () => {
     expect(evictionMessage(sock)).toBe('API key has been revoked');
   });
 
-  it('does not refresh the connect-time snapshot on subscribe, so a narrowed key is still evicted', async () => {
+  it('immediately refuses and disconnects on subscribe when the key was narrowed by an unseen write', async () => {
     const { apiKey, rawKey } = await service.createApiKey({ name: 'wildcard key' });
     const sock = await connect(rawKey);
     await subscribe(sock, '*', ['*']);
 
-    // Narrowed elsewhere. The wildcard rooms joined above are never revisited, so the socket keeps
-    // them until it is evicted; re-subscribing within the new scope must not launder its snapshot.
+    // Narrowed elsewhere. Re-subscribing within the new scope immediately refuses and evicts the
+    // socket so earlier wildcard rooms cannot linger until the periodic sweep.
     await repo.update({ id: apiKey.id }, { allowedSessions: ['sess-1'] });
-    const res = (await subscribe(sock, 'sess-1', ['message.received'], 'r2')) as WSSubscribedResponse;
-    expect(res.type).toBe('subscribed');
+    const res = (await subscribe(sock, 'sess-1', ['message.received'], 'r2')) as WSErrorResponse;
 
-    await sweep();
-
+    expect(res.type).toBe('error');
+    expect(res.code).toBe('UNAUTHORIZED');
+    expect(res.message).toBe('API key authorization changed; please reconnect');
     expect(sock.disconnect).toHaveBeenCalledWith(true);
   });
 
@@ -312,5 +311,74 @@ describe('EventsGateway API-key authorization sweep', () => {
     const read = jest.spyOn(service, 'findAuthorizationStates');
     await sweep();
     expect(read).not.toHaveBeenCalled();
+  });
+
+  it('evicts only the stale socket when another socket under the same key already holds the current authorization', async () => {
+    const { apiKey, rawKey } = await service.createApiKey({ name: 'shared key' });
+    const staleSock = await connect(rawKey, 'sock-stale');
+
+    // Narrow the key directly in DB, then connect a fresh socket carrying the updated snapshot.
+    await repo.update({ id: apiKey.id }, { allowedSessions: ['sess-1'] });
+    const freshSock = await connect(rawKey, 'sock-fresh');
+
+    await sweep();
+
+    expect(staleSock.disconnect).toHaveBeenCalledWith(true);
+    expect(evictionMessage(staleSock)).toBe('API key authorization changed; please reconnect');
+    expect(freshSock.disconnect).not.toHaveBeenCalled();
+  });
+
+  it('disconnects only the socket that subscribed under divergent authorization while keeping a sibling socket connected', async () => {
+    const { apiKey, rawKey } = await service.createApiKey({ name: 'scoped key', allowedSessions: ['sess-a'] });
+    const divergentSock = await connect(rawKey, 'sock-divergent');
+    const cleanSock = await connect(rawKey, 'sock-clean');
+
+    await repo.update({ id: apiKey.id }, { allowedSessions: null });
+    const res = (await subscribe(divergentSock, '*', ['*'])) as WSErrorResponse;
+    expect(res.code).toBe('UNAUTHORIZED');
+    expect(divergentSock.disconnect).toHaveBeenCalledWith(true);
+    expect(evictionMessage(divergentSock)).toBe('API key authorization changed; please reconnect');
+
+    await repo.update({ id: apiKey.id }, { allowedSessions: ['sess-a'] });
+    await sweep();
+
+    expect(cleanSock.disconnect).not.toHaveBeenCalled();
+  });
+
+  it('evicts idle sockets on silent database authorization changes without any subscribe frame', async () => {
+    const { apiKey, rawKey } = await service.createApiKey({ name: 'silent-change key', role: ApiKeyRole.ADMIN });
+    const sock = await connect(rawKey, 'sock-idle');
+
+    await repo.update({ id: apiKey.id }, { role: ApiKeyRole.VIEWER });
+    await sweep();
+
+    expect(sock.disconnect).toHaveBeenCalledWith(true);
+    expect(evictionMessage(sock)).toBe('API key authorization changed; please reconnect');
+  });
+
+  it('evicts only the socket whose connect-time snapshot expired when the key expiry was extended for a newer socket', async () => {
+    const now = Date.now();
+    const { apiKey, rawKey } = await service.createApiKey({
+      name: 'extended expiry key',
+      expiresAt: new Date(now + 60_000).toISOString(),
+    });
+    const oldSock = await connect(rawKey, 'sock-old-exp');
+
+    await repo.update({ id: apiKey.id }, { expiresAt: new Date(now + 3_600_000) });
+    const freshSock = await connect(rawKey, 'sock-new-exp');
+
+    // Even when DB is unreachable, offline snapshot expiry disconnects only oldSock and spares freshSock.
+    jest.spyOn(service, 'findAuthorizationStates').mockRejectedValueOnce(new Error('database is locked'));
+    await sweep(now + 120_000);
+
+    expect(oldSock.disconnect).toHaveBeenCalledWith(true);
+    expect(evictionMessage(oldSock)).toBe('API key has expired');
+    expect(freshSock.disconnect).not.toHaveBeenCalled();
+
+    // Once DB is reachable again and the live key itself expires, every remaining socket is evicted.
+    await repo.update({ id: apiKey.id }, { expiresAt: new Date(now + 100_000) });
+    await sweep(now + 120_000);
+    expect(freshSock.disconnect).toHaveBeenCalledWith(true);
+    expect(evictionMessage(freshSock)).toBe('API key has expired');
   });
 });

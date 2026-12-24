@@ -1,15 +1,21 @@
 /* istanbul ignore file: PG-gated, only runs under DATABASE_TYPE=postgres (test-postgres CI job);
    skipped in the default test job, so its lines would be unread and skew the global coverage gate. */
 import 'reflect-metadata';
+import { AsyncResource } from 'async_hooks';
 import { randomBytes, randomUUID } from 'crypto';
-import { DataSource } from 'typeorm';
+import { NotFoundException } from '@nestjs/common';
+import { DataSource, LessThan, type EntityTarget, type ObjectLiteral } from 'typeorm';
 import { InfraDataController } from './infra-data.controller';
 import { InfraDataService, type InfraExportDataResult } from './infra-data.service';
 import { readExport } from '../../../test/helpers/read-export';
 import { Session, SessionStatus } from '../session/entities/session.entity';
 import { Webhook } from '../webhook/entities/webhook.entity';
 import { Message, MessageDirection, MessageStatus } from '../message/entities/message.entity';
+import { persistHistoryMessages } from '../session/message-history-projector';
+import { pruneInBatches } from '../../common/utils/batched-prune';
+import { HeldWriteError } from '../../common/utils/recovery-queue';
 import { MessageBatch } from '../message/entities/message-batch.entity';
+import { MessageBatchResult } from '../message/entities/message-batch-result.entity';
 import { Template } from '../template/entities/template.entity';
 import { BaileysStoredMessage } from '../../engine/adapters/baileys-stored-message.entity';
 import { LidMapping } from '../../engine/identity/lid-mapping.entity';
@@ -23,8 +29,15 @@ import { IntegrationDeliveryFailure } from '../integration/entities/integration-
 import { StatusUpdate } from '../status-store/entities/status-update.entity';
 import { SendIdempotencyKey } from '../message/entities/send-idempotency-key.entity';
 import { AutomationRule } from '../automation/entities/automation-rule.entity';
+import { PacingChatSpelling } from '../message/entities/pacing-chat-spelling.entity';
 import { postgresUtcExtra } from '../../database/postgres-utc';
+import { holdRestoreLock, isRestoreRunning, shareRestoreLock } from '../../database/postgres-restore-lock';
 import { captureSessionWrites } from '../../common/utils/session-write-scope';
+import { ScopeBindingService } from '../integration/scope-binding.service';
+import { PluginInstanceService } from '../integration/plugin-instance.service';
+import { IntegrationInstanceController } from '../integration/integration-instance.controller';
+import type { PluginLoaderService } from '../../core/plugins/plugin-loader.service';
+import type { ApiKey } from '../auth/entities/api-key.entity';
 
 /**
  * The replace-all import trims send_idempotency_keys with a statement that compares the claim's
@@ -34,9 +47,24 @@ import { captureSessionWrites } from '../../common/utils/session-write-scope';
  */
 const describePostgres = process.env.DATABASE_TYPE === 'postgres' ? describe : describe.skip;
 
+// Each test exports and restores on a real PostgreSQL, which takes as long as the machine is busy.
+jest.setTimeout(30_000);
+
 describePostgres('InfraDataController.importData (postgres)', () => {
   const schema = `infra_import_${process.pid}_${randomBytes(4).toString('hex')}`;
   let admin: DataSource;
+  /** How many statements wait for a lock now. */
+  const lockWaits = async (): Promise<number> =>
+    (await admin.query<unknown[]>(`SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock'`)).length;
+  const messageRow = (waMessageId: string) => ({
+    sessionId: 's',
+    waMessageId,
+    chatId: 'c',
+    from: 'c',
+    to: 'me',
+    body: '',
+    direction: MessageDirection.INCOMING,
+  });
   let ds: DataSource;
   let controller: InfraDataController;
 
@@ -61,6 +89,7 @@ describePostgres('InfraDataController.importData (postgres)', () => {
         Webhook,
         Message,
         MessageBatch,
+        MessageBatchResult,
         Template,
         BaileysStoredMessage,
         LidMapping,
@@ -73,6 +102,7 @@ describePostgres('InfraDataController.importData (postgres)', () => {
         IntegrationDeliveryFailure,
         StatusUpdate,
         AutomationRule,
+        PacingChatSpelling,
         SendIdempotencyKey,
       ],
       synchronize: true,
@@ -137,27 +167,38 @@ describePostgres('InfraDataController.importData (postgres)', () => {
 
   it('preserves reported mapping origin and restores legacy mappings as display data', async () => {
     const mappings = ds.getRepository(LidMapping);
+    const updatedAt = new Date('2026-10-01T00:00:00Z');
     await mappings.insert([
-      { lid: '111', phone: '628111', sessionId: null, isReported: true },
-      { lid: '222', phone: '628222', sessionId: null, isReported: false },
+      { lid: '111', phone: '628111', sessionId: null, isReported: true, updatedAt },
+      { lid: '222', phone: '628222', sessionId: null, isReported: false, updatedAt },
+      // Looked up while Baileys could answer with an unchecked pair: a restore does not bring it back.
+      { lid: '333', phone: '628333', sessionId: null, isReported: false, updatedAt: new Date('2026-12-20T00:00:00Z') },
     ]);
     const dump = await controller.exportData().then(readExport);
-    await expect(controller.importData(dump as never)).resolves.toMatchObject({ imported: true, warnings: [] });
+    await expect(controller.importData(dump)).resolves.toMatchObject({ imported: true, warnings: [] });
     expect(await mappings.findOneBy({ lid: '111' })).toMatchObject({ isReported: true });
     expect(await mappings.findOneBy({ lid: '222' })).toMatchObject({ isReported: false });
+    expect(await mappings.findOneBy({ lid: '333' })).toBeNull();
     const rows = (dump.tables as unknown as { lidMappings: { isReported?: boolean | number }[] }).lidMappings;
     for (const row of rows) delete row.isReported;
-    await expect(controller.importData(dump as never)).resolves.toMatchObject({ imported: true, warnings: [] });
+    await expect(controller.importData(dump)).resolves.toMatchObject({ imported: true, warnings: [] });
     expect(await mappings.findOneBy({ lid: '111' })).toMatchObject({ phone: '628111', isReported: false });
   });
 
   // A bigint column the export reads back as a string.
-  it('restores the deletion mark of a chat state', async () => {
+  it('restores the deletion mark and floor of a chat state', async () => {
     const states = ds.getRepository(ChatState);
-    await states.insert([{ sessionId: 's1', chatId: '628111@s.whatsapp.net', deletedAt: 1790000000000 }]);
+    await states.insert([
+      { sessionId: 's1', chatId: '628111@s.whatsapp.net', deletedAt: 1790000000000 },
+      { sessionId: 's1', chatId: '628222@s.whatsapp.net', deletionFloor: 1790000000500 },
+    ]);
     const dump = await controller.exportData().then(readExport);
-    await expect(controller.importData(dump as never)).resolves.toMatchObject({ imported: true, warnings: [] });
+    await expect(controller.importData(dump)).resolves.toMatchObject({ imported: true, warnings: [] });
     expect(await states.findOneBy({ chatId: '628111@s.whatsapp.net' })).toMatchObject({ deletedAt: 1790000000000 });
+    expect(await states.findOneBy({ chatId: '628222@s.whatsapp.net' })).toMatchObject({
+      deletedAt: null,
+      deletionFloor: 1790000000500,
+    });
   });
 
   // The runtime pool cancels a statement that outlives statement_timeout (30 s by default), and the
@@ -192,7 +233,7 @@ describePostgres('InfraDataController.importData (postgres)', () => {
       // Guard the guard: the lowered timeout does cancel the slow clear outside the import's transaction.
       await expect(strict.query('DELETE FROM messages')).rejects.toThrow(/statement timeout/);
 
-      await expect(strictController.importData(dump as never)).resolves.toMatchObject({ imported: true });
+      await expect(strictController.importData(dump)).resolves.toMatchObject({ imported: true });
     } finally {
       try {
         await admin.query(`DROP TRIGGER IF EXISTS slow_messages_delete ON "${schema}".messages`);
@@ -263,7 +304,7 @@ describePostgres('InfraDataController.importData (postgres)', () => {
           const runner = realCreate(...args);
           const query = runner.query.bind(runner);
           runner.query = ((...queryArgs: Parameters<typeof query>) => {
-            if (/^SELECT id FROM sessions/.test(queryArgs[0])) reading();
+            if (/^SELECT id FROM (?:"[^"]+"\.)?"?sessions"?/.test(queryArgs[0])) reading();
             return query(...queryArgs);
           }) as typeof runner.query;
           return runner;
@@ -380,5 +421,635 @@ describePostgres('InfraDataController.importData (postgres)', () => {
     expect(dump.tables.lidMappings.filter(row => row.sessionId === sessionId).map(row => row.lid)).toEqual(lids);
     expect(dump.counts.messages).toBe(dump.tables.messages.length);
     expect(await messages.count({ where: { sessionId } })).toBe(0);
+  });
+
+  // The resync retires the bindings of the instance rows the restore deleted, as the import read them before its
+  // delete. A row another request writes between that read and the delete must be read too, or outlive the restore.
+  it('hands the resync every instance row the restore deletes, one written while the import runs included', async () => {
+    const cfg = { get: (key: string, def?: unknown) => (key === 'dataDatabase.type' ? 'postgres' : def) };
+    let handed: Array<{ instanceId?: string }> = [];
+    const moduleRef = {
+      get: (token: unknown) =>
+        token === ScopeBindingService
+          ? {
+              holdChanges: () => Promise.resolve(() => undefined),
+              resyncAfterImport: (previous: typeof handed) => Promise.resolve(((handed = previous), [])),
+            }
+          : undefined,
+    };
+    const service = new InfraDataService(
+      cfg as never,
+      ds,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      moduleRef as never,
+    );
+    const dump = await new InfraDataController(service).exportData().then(readExport);
+    const writer = await new DataSource({ ...ds.options, synchronize: false }).initialize();
+    const createQueryRunner = ds.createQueryRunner.bind(ds);
+    let write: Promise<unknown> | undefined;
+    let written = false;
+    const spy = jest.spyOn(ds, 'createQueryRunner').mockImplementation(mode => {
+      const runner = createQueryRunner(mode);
+      const query = runner.query.bind(runner) as (sql: string, ...rest: unknown[]) => Promise<unknown>;
+      runner.query = (async (sql: string, ...rest: unknown[]) => {
+        const result = await query(sql, ...rest);
+        if (!write && sql.startsWith('SELECT "pluginId", "instanceId", "sessionScope"')) {
+          write = writer
+            .query(
+              `INSERT INTO plugin_instances (id, "pluginId", "instanceId", "sessionScope", secret, enabled)
+               VALUES ('chatwoot-adapter:late', 'chatwoot-adapter', 'late', 'sess-late', 's', true)`,
+            )
+            .finally(() => (written = true));
+          // Until the row is written, or its insert waits on a lock the import holds.
+          for (;;) {
+            if (written) break;
+            const [{ waiting }] = await admin.query<Array<{ waiting: number }>>(
+              `SELECT count(*)::int AS waiting FROM pg_stat_activity
+               WHERE wait_event_type = 'Lock' AND query LIKE 'INSERT INTO plugin_instances%'`,
+            );
+            if (waiting > 0) break;
+          }
+        }
+        return result;
+      }) as typeof runner.query;
+      return runner;
+    });
+
+    try {
+      const result = await new InfraDataController(service).importData(dump);
+      await write;
+
+      expect(result).toMatchObject({ imported: true });
+      const left = (await ds.getRepository(PluginInstance).find()).map(row => row.instanceId);
+      expect([...handed.map(row => row.instanceId), ...left]).toContain('late');
+    } finally {
+      spy.mockRestore();
+      await writer.destroy();
+    }
+  });
+
+  // Deployments may share one database, each in a schema of its own: a restore must hold off its own deletes only.
+  it('holds off the session deletes of its own schema, not of another', async () => {
+    await ds.transaction(async restoring => {
+      await holdRestoreLock((sql, parameters) => restoring.query(sql, parameters), ds.options);
+      await ds.transaction(async deleting => {
+        const query = (sql: string, parameters: unknown[]): Promise<unknown> => deleting.query(sql, parameters);
+        await expect(shareRestoreLock(query, ds.options)).resolves.toBe(false);
+        await expect(shareRestoreLock(query, { ...ds.options, schema: 'another' } as typeof ds.options)).resolves.toBe(
+          true,
+        );
+      });
+    });
+  });
+
+  // A write PostgreSQL canceled is held while a restore runs (RecoveryQueue): the queue asks, and holds nothing after.
+  it('tells a queue whether a restore holds the lock, holding nothing once it answers', async () => {
+    await expect(isRestoreRunning(ds)).resolves.toBe(false);
+    await ds.transaction(async restoring => {
+      await holdRestoreLock((sql, parameters) => restoring.query(sql, parameters), ds.options);
+      await expect(isRestoreRunning(ds)).resolves.toBe(true);
+    });
+
+    await expect(isRestoreRunning(ds)).resolves.toBe(false);
+    // From another connection: a session never waits for a lock it holds itself.
+    await admin.transaction(async restoring => {
+      await restoring.query('SET LOCAL lock_timeout = 200');
+      await holdRestoreLock((sql, parameters) => restoring.query(sql, parameters), ds.options);
+    });
+  });
+
+  // A delete transaction that keeps its share past the restore's lock wait makes the restore give way, not fail.
+  it('answers 409 when a session delete holds the database past the lock wait', async () => {
+    await ds.getRepository(Session).save({ name: `held-${Date.now()}`, config: {} });
+    const cfg = {
+      get: (key: string, def?: unknown) =>
+        key === 'dataDatabase.type' ? 'postgres' : key === 'dataDatabase.statementTimeoutMs' ? 300 : def,
+    };
+    const restore = new InfraDataService(cfg as never, ds, undefined, undefined, undefined);
+    const dump = await readExport(restore.exportData());
+
+    await ds.transaction(async deleting => {
+      const query = (sql: string, parameters: unknown[]): Promise<unknown> => deleting.query(sql, parameters);
+      await expect(shareRestoreLock(query, ds.options)).resolves.toBe(true);
+      await expect(restore.importData({ tables: dump.tables })).rejects.toMatchObject({
+        response: { code: 'IMPORT_SESSION_DELETE_RUNNING' },
+      });
+    });
+  });
+
+  // A send running during the restore stores a pairing. It must wait for the restore without the restore coming to wait
+  // for it: through its row, once the restore has cleared a pairing it changes, or through its foreign key check, once
+  // the restore has deleted the sessions and still has the archive's pairings to write.
+  it.each([
+    [
+      'a pairing the archive holds, once the sessions are deleted',
+      /^DELETE FROM (?:"[^"]+"\.)?"?sessions"?$/,
+      undefined,
+    ],
+    [
+      'a changed pairing, once the pairings are cleared',
+      /^DELETE FROM (?:"[^"]+"\.)?"?pacing_chat_spellings"?$/,
+      '15550000003@c.us',
+    ],
+  ])(
+    'restores while a send stores %s',
+    async (_case, after, changed) => {
+      const cfg = { get: (key: string, def?: unknown) => (key === 'dataDatabase.type' ? 'postgres' : def) };
+      const service = new InfraDataService(cfg as never, ds, undefined, undefined, undefined);
+      const id = randomUUID();
+      await ds
+        .getRepository(Session)
+        .save({ id, name: `spelling-${id.slice(0, 8)}`, status: SessionStatus.DISCONNECTED, config: {} });
+      const pairing = { sessionId: id, written: '15550000001@c.us', filed: '15550000002@c.us' };
+      const spellings = ds.getRepository(PacingChatSpelling);
+      await spellings.insert(pairing);
+      const dump = await new InfraDataController(service).exportData().then(readExport);
+      // Without a change the live database does not hold the pairing yet.
+      if (!changed) await spellings.delete({ sessionId: id });
+      const sent = changed ? { ...pairing, filed: changed } : pairing;
+
+      const sender = await new DataSource({ ...ds.options, synchronize: false }).initialize();
+      const createQueryRunner = ds.createQueryRunner.bind(ds);
+      let write: Promise<unknown> | undefined;
+      const spy = jest.spyOn(ds, 'createQueryRunner').mockImplementation(mode => {
+        const runner = createQueryRunner(mode);
+        const query = runner.query.bind(runner) as (sql: string, ...rest: unknown[]) => Promise<unknown>;
+        runner.query = (async (sql: string, ...rest: unknown[]) => {
+          const result = await query(sql, ...rest);
+          if (!write && after.test(sql)) {
+            write = sender.getRepository(PacingChatSpelling).upsert(sent, ['sessionId', 'written']);
+            let ended = false;
+            const end = (): void => void (ended = true);
+            write.then(end, end);
+            // Until the write waits on a lock the import holds, then past the deadlock timeout, as a larger restore is.
+            for (;;) {
+              if (ended) break;
+              const [{ waiting }] = await admin.query<Array<{ waiting: number }>>(
+                `SELECT count(*)::int AS waiting FROM pg_stat_activity
+               WHERE wait_event_type = 'Lock' AND query LIKE '%INSERT INTO%pacing_chat_spellings%'`,
+              );
+              if (waiting > 0) break;
+            }
+            await new Promise(resolve => setTimeout(resolve, 1500));
+          }
+          return result;
+        }) as typeof runner.query;
+        return runner;
+      });
+
+      try {
+        const result = await new InfraDataController(service).importData(dump);
+
+        expect(result).toMatchObject({ imported: true });
+        await write;
+        expect(await spellings.findBy({ sessionId: id })).toMatchObject([sent]);
+      } finally {
+        spy.mockRestore();
+        await write?.catch(() => undefined);
+        await sender.destroy();
+      }
+    },
+    30000,
+  );
+
+  it('restores while a handover writes two mappings of a chat', async () => {
+    const cfg = { get: (key: string, def?: unknown) => (key === 'dataDatabase.type' ? 'postgres' : def) };
+    const service = new InfraDataService(cfg as never, ds, undefined, undefined, undefined);
+    const mappings = ds.getRepository(ConversationMapping);
+    const [first, second] = ['00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002'];
+    // The later id first on the page, which is the order the restore clears them in.
+    for (const id of [second, first]) {
+      const names = { sessionId: 's', chatId: id, pluginId: 'desk', instanceId: 'inbox', providerConversationId: id };
+      await mappings.insert({ id, ...names });
+    }
+    const dump = await new InfraDataController(service).exportData().then(readExport);
+    let restore: Promise<{ imported: boolean }> | undefined;
+    await ds.transaction(async manager => {
+      const lock = (id: string) =>
+        manager.findOneOrFail(ConversationMapping, { where: { id }, lock: { mode: 'pessimistic_write' } });
+      await lock(first);
+      restore = new InfraDataController(service).importData(dump);
+      restore.catch(() => undefined);
+      const waiting = `SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%conversation_mappings%'`;
+      while (!(await admin.query<unknown[]>(waiting)).length) await new Promise(resolve => setTimeout(resolve, 10));
+      await lock(second);
+    });
+    await expect(restore).resolves.toMatchObject({ imported: true });
+    expect(await mappings.countBy({ sessionId: 's' })).toBe(2);
+  }, 30000);
+
+  // A write of a row the archive holds and the live table does not: committed once the table is cleared, the restore's
+  // own insert of it would fail, and waiting at the session the restore deleted, it would hold the key the restore needs.
+  describe.each([
+    [
+      'a stored message',
+      BaileysStoredMessage,
+      ['sessionId', 'waMessageId'],
+      (sessionId: string) => ({ sessionId, waMessageId: 'M', serializedMessage: '{}' }),
+    ],
+    [
+      'a template',
+      Template,
+      ['sessionId', 'name'],
+      (sessionId: string) => ({ sessionId, name: 'greeting', body: 'hello' }),
+    ],
+    [
+      'a lid mapping',
+      LidMapping,
+      ['lid'],
+      (sessionId: string) => ({ lid: '111', phone: '628111', sessionId, isReported: true }),
+    ],
+    ['a chat state', ChatState, ['sessionId', 'chatId'], (sessionId: string) => ({ sessionId, chatId: 'c@c.us' })],
+  ] as Array<[string, EntityTarget<ObjectLiteral>, string[], (id: string) => ObjectLiteral]>)(
+    'while a session writes %s',
+    (_name, entity, keys, rowOf) => {
+      it.each(['its table', 'sessions'])('restores once %s is cleared', async cleared => {
+        const cfg = { get: (key: string, def?: unknown) => (key === 'dataDatabase.type' ? 'postgres' : def) };
+        const service = new InfraDataService(cfg as never, ds, undefined, undefined, undefined);
+        const id = randomUUID();
+        await ds
+          .getRepository(Session)
+          .save({ id, name: `write-${id.slice(0, 8)}`, status: SessionStatus.DISCONNECTED, config: {} });
+        const rows = ds.getRepository(entity);
+        await rows.deleteAll();
+        await rows.insert(rowOf(id));
+        const dump = await new InfraDataController(service).exportData().then(readExport);
+        await rows.deleteAll();
+
+        const table = rows.metadata.tableName;
+        const after = new RegExp(`^DELETE FROM (?:"[^"]+"\\.)?"?${cleared === 'sessions' ? cleared : table}"?$`);
+        const sender = await new DataSource({ ...ds.options, synchronize: false }).initialize();
+        const createQueryRunner = ds.createQueryRunner.bind(ds);
+        let write: Promise<unknown> | undefined;
+        const spy = jest.spyOn(ds, 'createQueryRunner').mockImplementation(mode => {
+          const runner = createQueryRunner(mode);
+          const query = runner.query.bind(runner) as (sql: string, ...rest: unknown[]) => Promise<unknown>;
+          runner.query = (async (sql: string, ...rest: unknown[]) => {
+            const result = await query(sql, ...rest);
+            if (!write && after.test(sql)) {
+              let ended = false;
+              const end = (): void => void (ended = true);
+              write = sender.getRepository(entity).upsert(rowOf(id), keys);
+              write.then(end, end);
+              while (!ended && (await lockWaits()) === 0) await new Promise(resolve => setTimeout(resolve, 10));
+            }
+            return result;
+          }) as typeof runner.query;
+          return runner;
+        });
+        try {
+          await expect(new InfraDataController(service).importData(dump)).resolves.toMatchObject({ imported: true });
+          await write;
+          expect(await rows.count()).toBe(1);
+        } finally {
+          spy.mockRestore();
+          await write?.catch(() => undefined);
+          await sender.destroy();
+        }
+      });
+    },
+  );
+
+  // PostgreSQL can read a few rows named by id in the order of their ids, as in a large table or on a server with a low
+  // random_page_cost; a restore reads the table from its first page, and is held here between the two rows.
+  describe('beside a write of two rows far apart', () => {
+    const [low, middle, high] = ['0', '7', 'f'].map(digit => `${digit.repeat(8)}-0000-4000-8000-000000000000`);
+    const cfg = { get: (key: string, def?: unknown) => (key === 'dataDatabase.type' ? 'postgres' : def) };
+    let service: InfraDataService;
+    let byId: DataSource;
+
+    beforeEach(async () => {
+      service = new InfraDataService(cfg as never, ds, undefined, undefined, undefined);
+      const extra = { options: '-c enable_seqscan=off -c enable_bitmapscan=off' };
+      byId = await new DataSource({ ...ds.options, synchronize: false, extra }).initialize();
+    });
+
+    afterEach(() => byId.destroy());
+
+    /** Restore `dump`, held at the middle row until `write` ended or waits. */
+    const restoreHeld = async <R>(
+      entity: EntityTarget<ObjectLiteral>,
+      dump: InfraExportDataResult,
+      write: () => Promise<R>,
+    ): Promise<R> => {
+      let restore: Promise<unknown> | undefined;
+      let written: Promise<R> | undefined;
+      await ds.transaction(async manager => {
+        await manager.findOneOrFail(entity, { where: { id: middle }, lock: { mode: 'pessimistic_write' } });
+        restore = new InfraDataController(service).importData(dump);
+        restore.catch(() => undefined);
+        while ((await lockWaits()) < 1) await new Promise(resolve => setTimeout(resolve, 10));
+        let ended = false;
+        const end = (): void => void (ended = true);
+        written = write();
+        written.then(end, end);
+        while (!ended && (await lockWaits()) < 2) await new Promise(resolve => setTimeout(resolve, 10));
+      });
+      await expect(restore).resolves.toMatchObject({ imported: true });
+      return written!;
+    };
+
+    it('restores while a prune deletes two messages, which it leaves to its next run', async () => {
+      await ds.getRepository(Message).deleteAll();
+      for (const [id, createdAt] of [
+        [high, '2020-01-01'],
+        [middle, '2030-01-01'],
+        [low, '2020-01-01'],
+      ]) {
+        await ds.getRepository(Message).insert({ ...messageRow(id), id, createdAt: new Date(createdAt) });
+      }
+      const dump = await new InfraDataController(service).exportData().then(readExport);
+      const prune = () =>
+        pruneInBatches({
+          repository: byId.getRepository(Message),
+          where: { createdAt: LessThan(new Date('2021-01-01')) },
+        });
+
+      expect(await restoreHeld(Message, dump, prune)).toBe(0);
+      expect(await prune()).toBe(2);
+    });
+
+    it('restores while the claims of two sessions are renewed', async () => {
+      const sessions = ds.getRepository(Session);
+      for (const id of [high, middle, low]) {
+        await sessions.insert({ id, name: `claim-${id.slice(0, 8)}`, status: SessionStatus.DISCONNECTED, config: {} });
+      }
+      const dump = await new InfraDataController(service).exportData().then(readExport);
+      const renew = () =>
+        byId
+          .createQueryBuilder()
+          .update(Session)
+          .set({ leaseExpiresAt: new Date() })
+          .where('id IN (:...ids)', { ids: [low, high] })
+          .execute();
+
+      expect(await restoreHeld(Session, dump, renew)).toMatchObject({ affected: 2 });
+    });
+  });
+
+  // The sync inserts many rows in an order of its own: beside the restore, each could wait at a row the other wrote.
+  it('restores while a history sync brings messages the archive holds, which it keeps for later', async () => {
+    const cfg = { get: (key: string, def?: unknown) => (key === 'dataDatabase.type' ? 'postgres' : def) };
+    const service = new InfraDataService(cfg as never, ds, undefined, undefined, undefined);
+    const messages = ds.getRepository(Message);
+    await messages.deleteAll();
+    for (const id of ['A', 'B', 'C']) await messages.insert(messageRow(id));
+    const dump = await new InfraDataController(service).exportData().then(readExport);
+    await messages.deleteAll();
+    const history = ['C', 'A'].map(id => ({ id, chatId: 'c', from: 'c', to: 'me', body: '', type: 'text' }));
+    const logger = { log: () => undefined, warn: () => undefined, debug: () => undefined };
+    const sync = () =>
+      persistHistoryMessages(messages, undefined, 's', history as never, logger as never, () => true).catch(
+        (error: unknown) => error,
+      );
+
+    let restore: Promise<unknown> | undefined;
+    let synced: Promise<unknown> | undefined;
+    const runner = ds.createQueryRunner();
+    await runner.startTransaction();
+    try {
+      // Holds the restore after the first of its messages.
+      await runner.manager.insert(Message, messageRow('B'));
+      restore = new InfraDataController(service).importData(dump);
+      restore.catch(() => undefined);
+      while ((await lockWaits()) < 1) await new Promise(resolve => setTimeout(resolve, 10));
+      let ended = false;
+      synced = sync().then(result => ((ended = true), result));
+      while (!ended && (await lockWaits()) < 2) await new Promise(resolve => setTimeout(resolve, 10));
+    } finally {
+      await runner.rollbackTransaction();
+      await runner.release();
+    }
+    await expect(restore).resolves.toMatchObject({ imported: true });
+    expect(await synced).toBeInstanceOf(HeldWriteError);
+    await sync();
+    expect((await messages.find()).map(message => message.waMessageId).sort()).toEqual(['A', 'B', 'C']);
+  });
+
+  // The import holds the instance changes this gateway serves until it has ended. Another gateway on the same database
+  // has holds of its own, so each change it serves has to wait for the restore at the instance table, and read the rows
+  // it writes once it has the table.
+  describe('instance changes during the import', () => {
+    const cfg = { get: (key: string, def?: unknown) => (key === 'dataDatabase.type' ? 'postgres' : def) };
+    const [own, archived]: string[] = [randomUUID(), randomUUID()];
+    const scopedKey = { allowedSessions: [own] } as unknown as ApiKey;
+    const manifest = {
+      net: { allowConfigHosts: ['baseUrl'] },
+      configSchema: {
+        type: 'object' as const,
+        properties: {
+          baseUrl: { type: 'string' as const },
+          apiKey: { type: 'string' as const, secret: true },
+          label: { type: 'string' as const },
+        },
+      },
+    };
+    let peer: DataSource;
+
+    beforeAll(async () => {
+      peer = await new DataSource({ ...ds.options, synchronize: false }).initialize();
+    });
+    afterAll(async () => {
+      await peer?.destroy();
+    });
+    afterEach(() => jest.restoreAllMocks());
+
+    const gateway = (source: DataSource) => {
+      const plugin = { manifest: { id: 'chatwoot' }, activeSessions: [own, archived], sessionConfig: {} };
+      const loader = {
+        getPlugin: (id: string) => (id === 'chatwoot' ? plugin : undefined),
+        getAllPlugins: () => [plugin],
+        setPluginSessionConfig: () => undefined,
+        setPluginSessions: (_id: string, sessions: string[]) => void (plugin.activeSessions = sessions),
+        updatePluginConfig: jest.fn(),
+      } as unknown as PluginLoaderService;
+      const audit = { logInfo: jest.fn(), logWarn: jest.fn() } as never;
+      const instances = new PluginInstanceService(source.getRepository(PluginInstance));
+      const scopeBinding = new ScopeBindingService(instances, loader, audit, source.getRepository(Session));
+      const provided = new Map<unknown, unknown>([
+        [ScopeBindingService, scopeBinding],
+        [PluginInstanceService, instances],
+      ]);
+      const moduleRef = { get: (token: unknown) => provided.get(token) };
+      return {
+        instances,
+        integration: new IntegrationInstanceController(instances, loader, audit, scopeBinding),
+        service: new InfraDataService(
+          cfg as never,
+          source,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          moduleRef as never,
+        ),
+      };
+    };
+
+    // The backup holds `dropped` in the archived session under a secret and config of its own; the live row is in the
+    // session the restricted key owns.
+    const seed = async (service: InfraDataService) => {
+      await ds.query('DELETE FROM conversation_mappings');
+      await ds.query('DELETE FROM plugin_instances');
+      for (const id of [own, archived]) {
+        await ds
+          .getRepository(Session)
+          .save({ id, name: `gateway-${id.slice(0, 8)}`, status: SessionStatus.DISCONNECTED, config: {} });
+      }
+      const rows = ds.getRepository(PluginInstance);
+      await rows.insert({
+        id: 'chatwoot:dropped',
+        pluginId: 'chatwoot',
+        instanceId: 'dropped',
+        sessionScope: archived,
+        secret: 'archived',
+        verifyToken: 'v',
+        config: { apiKey: 'archived-key', label: 'archived' },
+        enabled: true,
+      });
+      const dump = await new InfraDataController(service).exportData('true').then(readExport);
+      await rows.update(
+        { id: 'chatwoot:dropped' },
+        { sessionScope: own, secret: 'live', config: { apiKey: 'live-key', label: 'live' } },
+      );
+      return dump.tables;
+    };
+    const dropped = () => ds.getRepository(PluginInstance).findOneByOrFail({ id: 'chatwoot:dropped' });
+    const redirect = (instances: PluginInstanceService) =>
+      instances.sanitizeForBaseRedirect(
+        'chatwoot',
+        { baseUrl: 'https://a.example' },
+        { baseUrl: 'https://b.example' },
+        manifest,
+      );
+
+    const waitsForInstanceTable = async (): Promise<boolean> => {
+      const [{ waiting }] = await admin.query<Array<{ waiting: number }>>(
+        `SELECT count(*)::int AS waiting FROM pg_locks l
+         JOIN pg_class c ON c.oid = l.relation JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE NOT l.granted AND c.relname = 'plugin_instances' AND n.nspname = $1`,
+        [schema],
+      );
+      return waiting > 0;
+    };
+
+    /**
+     * Once a transaction on `source` has locked the instance table, start `action` outside the caller's async context,
+     * and keep that transaction where it is until a statement waits for the table or the action has ended.
+     */
+    const onTableLock = <T>(source: DataSource, action: () => Promise<T>): (() => Promise<T> | undefined) => {
+      const start = AsyncResource.bind(action);
+      const createQueryRunner = source.createQueryRunner.bind(source);
+      let started: Promise<T> | undefined;
+      jest.spyOn(source, 'createQueryRunner').mockImplementation(mode => {
+        const runner = createQueryRunner(mode);
+        const query = runner.query.bind(runner) as (sql: string, ...rest: unknown[]) => Promise<unknown>;
+        runner.query = (async (sql: string, ...rest: unknown[]) => {
+          const result = await query(sql, ...rest);
+          if (!started && /^LOCK TABLE (?:"[^"]+"\.)?"?plugin_instances"?\b/.test(sql)) {
+            const run = start();
+            started = run;
+            let ended = false;
+            const end = (): void => void (ended = true);
+            run.then(end, end);
+            while (!ended && !(await waitsForInstanceTable())) await new Promise(resolve => setTimeout(resolve, 10));
+          }
+          return result;
+        }) as typeof runner.query;
+        return runner;
+      });
+      return () => started;
+    };
+
+    describe('served by this gateway', () => {
+      it('holds a secret regeneration until the import has ended, and judges it by the restored row', async () => {
+        const here = gateway(ds);
+        const tables = await seed(here.service);
+
+        const restore = here.service.importData({ tables });
+        const change = here.integration.regenerate('chatwoot', 'dropped', scopedKey);
+
+        await expect(change).rejects.toBeInstanceOf(NotFoundException);
+        expect((await restore).imported).toBe(true);
+        expect(await dropped()).toMatchObject({ sessionScope: archived, secret: 'archived' });
+      });
+
+      it('holds a host redirect strip sent during the restore, then strips the restored rows', async () => {
+        const here = gateway(ds);
+        const tables = await seed(here.service);
+        const hold = here.instances.holdSanitization.bind(here.instances);
+        let strip: Promise<void> | undefined;
+        jest.spyOn(here.instances, 'holdSanitization').mockImplementation(async () => {
+          const release = await hold();
+          strip = redirect(here.instances);
+          return release;
+        });
+
+        expect((await here.service.importData({ tables })).imported).toBe(true);
+        await strip;
+        expect((await dropped()).config).toEqual({ label: 'archived' });
+      });
+    });
+
+    describe('served by another gateway on the same database', () => {
+      it('refuses a secret regeneration the restore moved out of the key sessions', async () => {
+        const [here, there] = [gateway(ds), gateway(peer)];
+        const tables = await seed(here.service);
+        const change = onTableLock(ds, () => there.integration.regenerate('chatwoot', 'dropped', scopedKey));
+
+        expect((await here.service.importData({ tables })).imported).toBe(true);
+        await expect(change()).rejects.toBeInstanceOf(NotFoundException);
+        expect(await dropped()).toMatchObject({ sessionScope: archived, secret: 'archived' });
+      });
+
+      it('refuses an update the restore moved out of the key sessions', async () => {
+        const [here, there] = [gateway(ds), gateway(peer)];
+        const tables = await seed(here.service);
+        const change = onTableLock(ds, () =>
+          there.integration.patch('chatwoot', 'dropped', { enabled: false }, scopedKey),
+        );
+
+        expect((await here.service.importData({ tables })).imported).toBe(true);
+        await expect(change()).rejects.toBeInstanceOf(NotFoundException);
+        expect(await dropped()).toMatchObject({ sessionScope: archived, enabled: true });
+      });
+
+      it('refuses a delete the restore moved out of the key sessions', async () => {
+        const [here, there] = [gateway(ds), gateway(peer)];
+        const tables = await seed(here.service);
+        const change = onTableLock(ds, () => there.integration.remove('chatwoot', 'dropped', scopedKey));
+
+        expect((await here.service.importData({ tables })).imported).toBe(true);
+        await expect(change()).rejects.toBeInstanceOf(NotFoundException);
+        expect(await dropped()).toMatchObject({ sessionScope: archived, secret: 'archived' });
+      });
+
+      it('lets a delete that locked the table first end before the restore, which then puts the row back', async () => {
+        const [here, there] = [gateway(ds), gateway(peer)];
+        const tables = await seed(here.service);
+        const restore = onTableLock(peer, () => here.service.importData({ tables }));
+
+        await expect(there.integration.remove('chatwoot', 'dropped', scopedKey)).resolves.toBeUndefined();
+        const started = restore();
+        expect(started).toBeDefined();
+        expect((await started)?.imported).toBe(true);
+        expect(await dropped()).toMatchObject({ sessionScope: archived, secret: 'archived' });
+      });
+
+      it('strips the restored rows for a host redirect it applies during the restore', async () => {
+        const [here, there] = [gateway(ds), gateway(peer)];
+        const tables = await seed(here.service);
+        const strip = onTableLock(ds, () => redirect(there.instances));
+
+        expect((await here.service.importData({ tables })).imported).toBe(true);
+        await strip();
+        expect((await dropped()).config).toEqual({ label: 'archived' });
+      });
+    });
   });
 });

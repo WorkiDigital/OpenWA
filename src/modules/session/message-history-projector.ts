@@ -1,5 +1,7 @@
 import { ConfigService } from '@nestjs/config';
-import { Repository, In, IsNull, Not, Raw } from 'typeorm';
+import { type FindManyOptions, Repository, In, IsNull, Not, Raw } from 'typeorm';
+import { warmFind } from '../../database/off-thread-reads';
+import { writeUnlessRestoring } from '../../database/postgres-restore-lock';
 import { QueryDeepPartialEntity } from 'typeorm';
 import { Message, MessageDirection, MessageStatus } from '../message/entities/message.entity';
 import { buildMessageMetadata, REVOKED_ROW_PATCH } from './message-row.mapper';
@@ -8,6 +10,7 @@ import { resolveFeatureFlags } from '../../config/feature-flags';
 import { IncomingMessage } from '../../engine/interfaces/whatsapp-engine.interface';
 import { LoggerService } from '../../common/services/logger.service';
 import { resolveMessageRetentionCutoff } from '../message/message-retention.service';
+import { HeldWriteError } from '../../common/utils/recovery-queue';
 import { captureSessionWrites } from '../../common/utils/session-write-scope';
 
 /**
@@ -52,7 +55,7 @@ export async function persistHistoryMessages(
   let inserted = 0;
   for (let i = 0; i < ids.length; i += CHUNK) {
     const chunkIds = ids.slice(i, i + CHUNK);
-    const existing = await messageRepository.find({
+    const stored: FindManyOptions<Message> = {
       where: { sessionId: id, waMessageId: In(chunkIds) },
       select: {
         waMessageId: true,
@@ -64,7 +67,10 @@ export async function persistHistoryMessages(
         from: true,
         to: true,
       },
-    });
+    };
+    // A history sync after a link meets rows stored long ago, whose columns here follow their inline media.
+    await warmFind(messageRepository, stored);
+    const existing = await messageRepository.find(stored);
     // A delete() can retire the engine while a large batch works through its chunks; its transaction
     // has then already cleared this session's messages, and a row inserted after it (no FK) would
     // never be reaped. Same re-check the live inbound path makes after its awaits.
@@ -115,16 +121,20 @@ export async function persistHistoryMessages(
       // throwing and aborting the whole batch (history is best-effort, persist-never-dispatch).
       // In the session's write scope, so a delete drains this insert instead of racing the row it adds.
       const writes = captureSessionWrites(messageRepository.manager?.connection ?? messageRepository, id);
-      await writes
+      const written = await writes
         .write(() =>
-          messageRepository
-            .createQueryBuilder()
-            .insert()
-            .values(rows as unknown as QueryDeepPartialEntity<Message>[])
-            .orIgnore()
-            .execute(),
+          writeUnlessRestoring(messageRepository, target =>
+            target
+              .createQueryBuilder()
+              .insert()
+              .values(rows as unknown as QueryDeepPartialEntity<Message>[])
+              .orIgnore()
+              .execute(),
+          ),
         )
         .finally(() => writes.close());
+      // A row the archive holds too would fail the restore, stored between its clear of the table and its own insert.
+      if (!written) throw new HeldWriteError('A restore of the database is running');
       inserted += rows.length;
     }
     // Insert the tombstone before clearing an existing row: concurrent content inserts then either
@@ -133,6 +143,13 @@ export async function persistHistoryMessages(
     // the tombstone is matched on the chat it names, not on the string. A row a hook filed under another chat or
     // side is matched on the engine's, and written under its own.
     const storedChats = new Map(existing.map(r => [r.waMessageId, r]));
+    // The tombstones below rewrite the rows they clear, and a statement that rewrites a row reads every page of it. The
+    // read of the chunk above did not: a column stored after the media costs no page while it holds nothing, as the
+    // author and the engine ref of a 1:1 message do.
+    const tombstoned = chunkIds.filter(
+      messageId => byId.get(messageId)?.type === 'revoked' && storedChats.has(messageId),
+    );
+    if (tombstoned.length) await warmFind(messageRepository, { where: { sessionId: id, waMessageId: In(tombstoned) } });
     for (const messageId of chunkIds) {
       const m = byId.get(messageId)!;
       if (m.type !== 'revoked') continue;

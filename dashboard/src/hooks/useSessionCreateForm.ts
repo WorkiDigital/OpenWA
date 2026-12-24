@@ -47,6 +47,7 @@ export function useSessionCreateForm({ onCreated, onFailed }: UseSessionCreateFo
   const [zernioAccountId, setZernioAccountId] = useState('');
   const [zernioApiKey, setZernioApiKey] = useState('');
   const [creating, setCreating] = useState(false);
+  const creatingRef = useRef(false);
   // Counts what turns the form into a newer draft: an edit, or the modal opening again. A create that answers after
   // either leaves that draft alone. Closing the modal is not one, so a cancelled create still clears the form.
   const draftEdits = useRef(0);
@@ -79,11 +80,13 @@ export function useSessionCreateForm({ onCreated, onFailed }: UseSessionCreateFo
   }, [showCreateModal]);
 
   const handleCreate = async () => {
+    if (creatingRef.current) return;
     if (!newSessionName.trim()) return;
     // Guarded here rather than only on the Create button: the name field's Enter key calls this
     // directly, so a button-only check creates a session with no proxy while the toggle says on.
     if (useProxy && !isValidProxyUrl(proxyUrl.trim())) return;
     if (engineChoice === 'zernio' && (!zernioAccountId.trim() || !zernioApiKey.trim())) return;
+    creatingRef.current = true;
     const submittedAt = draftEdits.current;
     try {
       setCreating(true);
@@ -106,6 +109,7 @@ export function useSessionCreateForm({ onCreated, onFailed }: UseSessionCreateFo
       toast.error(t('sessions.create.errorTitle'), msg);
       onFailed(msg);
     } finally {
+      creatingRef.current = false;
       setCreating(false);
     }
   };

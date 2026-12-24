@@ -32,6 +32,9 @@ class OpenWAApiError(OpenWAError):
         body: Parsed JSON body if available, otherwise the raw text.
         error_kind: Value of the ``error`` field in the NestJS envelope.
         code: The body's machine-readable ``code`` (e.g. ``SEND_PACING_LIMITED``), if any.
+        reason: The body's ``reason``: with ``SEND_PACING_LIMITED``, the rule that refused the send
+            (``daily_cap``, ``cold_daily_cap``, ``breaker_open`` or ``quiet_hours``; later gateways can
+            add rules). None on every other error and from a gateway that does not send it.
         retry_after_seconds: Seconds to wait before retrying: the body's ``retryAfterSeconds``
             when present, else the ``Retry-After`` header (seconds or an HTTP date), else None.
         headers: The response headers, when the error came from a response.
@@ -54,6 +57,8 @@ class OpenWAApiError(OpenWAError):
         fields = body if isinstance(body, dict) else {}
         code = fields.get("code")
         self.code: str | None = code if isinstance(code, str) else None
+        reason = fields.get("reason")
+        self.reason: str | None = reason if isinstance(reason, str) else None
         header = next((v for k, v in (headers or {}).items() if k.lower() == "retry-after"), None)
         self.retry_after_seconds = _retry_after_seconds(fields.get("retryAfterSeconds"), header)
 
@@ -79,20 +84,30 @@ class OpenWAApiError(OpenWAError):
                 body = json.loads(text)
             except ValueError:
                 body = text
-        envelope = body if isinstance(body, dict) and "statusCode" in body else None
-        raw_message = envelope.get("message") if envelope else body
+        envelope = body if isinstance(body, dict) and "statusCode" in body and "message" in body else None
+        raw_message = envelope["message"] if envelope and envelope["message"] is not None else body
         if isinstance(raw_message, list):
-            message_text = ", ".join(str(m) for m in raw_message)
+            message_text = ", ".join(
+                m
+                if isinstance(m, str)
+                else json.dumps(m, separators=(",", ":"))
+                if isinstance(m, (dict, list, bool)) or m is None
+                else str(m)
+                for m in raw_message
+            )
         elif isinstance(raw_message, str):
             message_text = raw_message
         elif raw_message is None:
             # An empty body (a proxy's bare 502) or an envelope with no message: the status text is all
             # there is, and "None" would be read as the reason.
             message_text = reason or "no response body"
+        elif isinstance(raw_message, (dict, bool)):
+            message_text = json.dumps(raw_message, separators=(",", ":"))
         else:
             message_text = str(raw_message)
         message = f"OpenWA API {status_code} — {context}: {message_text}"
-        return classify(status_code, message, body, envelope.get("error") if envelope else None, headers=headers)
+        error_kind = envelope.get("error") if envelope and isinstance(envelope.get("error"), str) else None
+        return classify(status_code, message, body, error_kind, headers=headers)
 
 
 class OpenWAAuthError(OpenWAApiError):
@@ -123,7 +138,8 @@ class OpenWARateLimitError(OpenWAApiError):
     ``retry_after_seconds``, which then comes from the body: a few seconds
     when only sends still in flight caused it, the rest of the failure
     breaker's cooldown (SEND_PACING_BREAKER_COOLDOWN_MS, 15 minutes by
-    default) after a run of send failures, otherwise up to the next UTC day.
+    default) after a run of send failures, the end of the window during quiet
+    hours, otherwise up to the next UTC day. ``reason`` names the rule that refused.
     """
 
 
@@ -139,7 +155,8 @@ class OpenWAServiceUnavailableError(OpenWAApiError):
     throttled (code 429) or timed out (code 408) the request; a throttle or timeout names its code
     in the message. Retryable, but back off and retry later instead of at once: repeating a throttled
     request straight away prolongs the throttle. A catalog 503 can persist because WhatsApp may
-    never answer that query, so bound any retry.
+    never answer that query, and so can the 503 of deleting a channel post made before the
+    gateway kept its server id, so bound any retry.
 
     On a send or a single write, a throttle turned the request away before it ran, so nothing was
     sent or applied. A send also sent nothing when its recipient lookup failed, its connection

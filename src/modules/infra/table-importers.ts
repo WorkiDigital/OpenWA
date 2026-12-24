@@ -3,6 +3,7 @@ import { NulFreeTransformer } from '../../common/transformers/nul-free.transform
 import { isSafeSessionName } from '../../common/utils/path-safety';
 import { SECRET_SENTINEL } from '../plugins/redact-config';
 import { MAX_SESSION_ID_LENGTH } from '../session/session-id.pipe';
+import { sanitizeSessionPushName } from '../session/push-name.util';
 import { collectFilterErrors } from '../webhook/filters/filter-validation';
 import type {
   MigrationTables,
@@ -10,6 +11,7 @@ import type {
   WebhookRow,
   MessageRow,
   MessageBatchRow,
+  MessageBatchResultRow,
   TemplateRow,
   BaileysStoredMessageRow,
   LidMappingRow,
@@ -22,6 +24,7 @@ import type {
   IntegrationDeliveryFailureRow,
   StatusUpdateRow,
   AutomationRuleRow,
+  PacingChatSpellingRow,
 } from './migration-tables.types';
 
 // A per-table restore step for importData: which backup key to read, the exact INSERT text (kept in
@@ -110,22 +113,66 @@ export function isRedactedPluginSecret(secret: unknown): boolean {
   return trimmed.length === 0 || trimmed === SECRET_SENTINEL;
 }
 
+/** Apply the open-delivery partial unique index's keeper order to archives created before that index existed (or carrying a claimed + unclaimed pair). */
+export function deduplicateArchivedIntegrationFailures(
+  rows: IntegrationDeliveryFailureRow[],
+): IntegrationDeliveryFailureRow[] {
+  const owners = new Map<string, IntegrationDeliveryFailureRow>();
+  const identity = (row: IntegrationDeliveryFailureRow): string =>
+    JSON.stringify([row.direction, row.pluginId, row.instanceId, row.deliveryId]);
+  const timestamp = (value: string): number =>
+    new Date(
+      /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?$/.test(value) ? `${value.replace(' ', 'T')}Z` : value,
+    ).getTime();
+  const isOpen = (value: unknown): boolean => value === false || value === 0;
+  // Malformed archive rows (including null/non-boolean redriven, non-numeric attempts, or unparseable
+  // timestamps) must still reach the normal all-or-nothing restore checks rather than being dropped.
+  const eligible = (row: IntegrationDeliveryFailureRow): boolean =>
+    isOpen(row.redriven) &&
+    typeof row.deliveryId === 'string' &&
+    typeof row.attempts === 'number' &&
+    Number.isInteger(row.attempts) &&
+    typeof row.createdAt === 'string' &&
+    !Number.isNaN(timestamp(row.createdAt)) &&
+    [row.id, row.direction, row.pluginId, row.instanceId, row.lastError].every(value => typeof value === 'string');
+  for (const row of rows) {
+    if (!eligible(row)) continue;
+    const key = identity(row);
+    const previous = owners.get(key);
+    if (!previous) {
+      owners.set(key, row);
+      continue;
+    }
+    const rank =
+      Number(row.payload == null) - Number(previous.payload == null) ||
+      previous.attempts - row.attempts ||
+      timestamp(previous.createdAt) - timestamp(row.createdAt) ||
+      (row.id === previous.id ? 0 : row.id < previous.id ? -1 : 1);
+    if (rank < 0) owners.set(key, row);
+  }
+  return rows.filter(row => !eligible(row) || owners.get(identity(row)) === row);
+}
+
 /** Apply the terminal index's keeper order to archives created before that index existed. */
 export function deduplicateArchivedWebhookFailures(rows: WebhookDeliveryFailureRow[]): WebhookDeliveryFailureRow[] {
   const owners = new Map<string, WebhookDeliveryFailureRow>();
-  const identity = (row: WebhookDeliveryFailureRow): string => JSON.stringify([row.webhookId, row.idempotencyKey]);
+  const identity = (row: WebhookDeliveryFailureRow): string =>
+    JSON.stringify([row.webhookId, row.idempotencyKey, row.event]);
   // SQLite's zone-less datetime strings represent UTC, just like PostgreSQL's explicit UTC exports.
   const timestamp = (value: string): number =>
     new Date(
       /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?$/.test(value) ? `${value.replace(' ', 'T')}Z` : value,
     ).getTime();
-  // Malformed archive rows must still reach the normal all-or-nothing restore checks.
+  // Malformed archive rows (non-integer/non-numeric attempts, unparseable timestamps, or non-string
+  // columns) must still reach the normal all-or-nothing restore checks rather than being dropped.
   const eligible = (row: WebhookDeliveryFailureRow): boolean =>
+    typeof row.attempts === 'number' &&
+    Number.isInteger(row.attempts) &&
     row.attempts > 0 &&
-    row.idempotencyKey != null &&
-    [row.id, row.webhookId, row.sessionId, row.event, row.url, row.lastError, row.createdAt].every(
-      value => value != null,
-    );
+    typeof row.idempotencyKey === 'string' &&
+    typeof row.createdAt === 'string' &&
+    !Number.isNaN(timestamp(row.createdAt)) &&
+    [row.id, row.webhookId, row.sessionId, row.event, row.url, row.lastError].every(value => typeof value === 'string');
   for (const row of rows) {
     if (!eligible(row)) continue;
     const key = identity(row);
@@ -193,7 +240,7 @@ export const TABLE_IMPORTERS: AnyTableImporter[] = [
       session.name,
       session.status,
       session.phone,
-      nulFree(session.pushName),
+      sanitizeSessionPushName(session.pushName),
       nulFree(typeof session.config === 'string' ? session.config : JSON.stringify(session.config || {})),
       nulFree(session.proxyUrl),
       nulFree(session.proxyType),
@@ -323,6 +370,24 @@ export const TABLE_IMPORTERS: AnyTableImporter[] = [
     ],
   }),
 
+  // Import message batch item results (optional; FK -> message_batches, restored above)
+  defineTableImporter({
+    key: 'messageBatchResults',
+    label: 'message batch result',
+    sql: `INSERT INTO message_batch_results ("batchDbId", "itemIndex", "chatId", status, "messageId", error, "sentAt")
+               VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+    id: (row: MessageBatchResultRow) => `${row.batchDbId}/${row.itemIndex}`,
+    map: (row: MessageBatchResultRow) => [
+      row.batchDbId,
+      row.itemIndex,
+      row.chatId,
+      row.status,
+      row.messageId ?? null,
+      nulFree(row.error ?? null),
+      row.sentAt ?? null,
+    ],
+  }),
+
   // Import templates (optional; FK -> sessions, restored above)
   defineTableImporter({
     key: 'templates',
@@ -386,7 +451,7 @@ export const TABLE_IMPORTERS: AnyTableImporter[] = [
   defineTableImporter({
     key: 'chatStates',
     label: 'chat state',
-    sql: `INSERT INTO chat_states ("sessionId", "chatId", "muteEndTime", archived, pinned, observed, "deletedAt", "updatedAt") VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    sql: `INSERT INTO chat_states ("sessionId", "chatId", "muteEndTime", archived, pinned, observed, "deletedAt", "deletionFloor", "updatedAt") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
     id: (cs: ChatStateRow) => `${cs.sessionId}/${cs.chatId}`,
     map: (cs: ChatStateRow) => [
       cs.sessionId,
@@ -396,6 +461,7 @@ export const TABLE_IMPORTERS: AnyTableImporter[] = [
       cs.pinned,
       cs.observed ?? null,
       cs.deletedAt ?? null,
+      cs.deletionFloor ?? null,
       cs.updatedAt,
     ],
   }),
@@ -609,6 +675,21 @@ export const TABLE_IMPORTERS: AnyTableImporter[] = [
       rule.updatedAt,
     ],
   }),
+  // Import the pacing chat spellings (FK sessions ON DELETE CASCADE, like the rules). A send running during the
+  // restore may store the same pairing first, so the restored row replaces it rather than failing the import.
+  defineTableImporter({
+    key: 'pacingChatSpellings',
+    label: 'pacing chat spelling',
+    sql: `INSERT INTO pacing_chat_spellings ("sessionId", written, filed, "createdAt") VALUES ($1, $2, $3, $4)
+               ON CONFLICT ("sessionId", written) DO UPDATE SET filed = excluded.filed`,
+    id: (spelling: PacingChatSpellingRow) => `${spelling.sessionId}/${spelling.written}`,
+    map: (spelling: PacingChatSpellingRow) => [
+      spelling.sessionId,
+      nulFree(spelling.written),
+      nulFree(spelling.filed),
+      spelling.createdAt,
+    ],
+  }),
 ];
 
 // The `as TableCounts` cast in importData means a dropped or mis-keyed descriptor is invisible to
@@ -619,6 +700,7 @@ const EXPECTED_TABLE_KEYS: ReadonlyArray<keyof MigrationTables> = [
   'webhooks',
   'messages',
   'messageBatches',
+  'messageBatchResults',
   'templates',
   'baileysStoredMessages',
   'lidMappings',
@@ -631,6 +713,7 @@ const EXPECTED_TABLE_KEYS: ReadonlyArray<keyof MigrationTables> = [
   'integrationDeliveryFailures',
   'statusUpdates',
   'automationRules',
+  'pacingChatSpellings',
 ];
 const importerKeys = TABLE_IMPORTERS.map(importer => importer.key);
 for (const key of EXPECTED_TABLE_KEYS) {
