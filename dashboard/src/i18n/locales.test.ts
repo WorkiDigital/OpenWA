@@ -145,12 +145,12 @@ test('the passkey restriction label and note resolve in every locale, and the no
       const value = i18n.t(key, { lng });
       assert.ok(value && value !== key, `${lng}: ${key} missing from the catalog (the card would show a raw key)`);
     }
-    // The note says what WhatsApp asked for and that OpenWA does not answer it; a label pasted into both
+    // The note says what WhatsApp asked for and that Zappro does not answer it; a label pasted into both
     // places would resolve and say neither.
     const note = i18n.t('sessions.restriction.passkey_required_note', { lng });
     const label = i18n.t('sessions.restriction.passkey_required', { lng });
     assert.notEqual(note, label, `${lng}: the note repeats the label`);
-    assert.ok(note.includes('OpenWA'), `${lng}: the note does not say that OpenWA cannot answer the request`);
+    assert.ok(note.includes('Zappro'), `${lng}: the note does not say that Zappro cannot answer the request`);
   }
   assert.equal(i18n.t('sessions.restriction.passkey_required', { lng: 'en' }), 'Passkey required');
 });

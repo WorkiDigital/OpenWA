@@ -7,7 +7,7 @@
     "requestTimeout": "La passerelle n'a pas répondu à temps. Une modification a peut-être tout de même été appliquée : vérifiez avant de réessayer."
   },
   "common": {
-    "appName": "OpenWA",
+    "appName": "Zappro",
     "updateAvailable": "v{{version}} disponible",
     "loading": "Chargement...",
     "cancel": "Annuler",
@@ -690,7 +690,7 @@
       "tos_block": "Bloqué par WhatsApp",
       "proxy_block": "Connexion bloquée",
       "passkey_required": "Clé d'accès requise",
-      "passkey_required_note": "WhatsApp a demandé une clé d'accès pour terminer la connexion de cet appareil. OpenWA ne peut pas répondre à cette demande : réessayer avec un nouveau code ne terminera pas la connexion.",
+      "passkey_required_note": "WhatsApp a demandé une clé d'accès pour terminer la connexion de cet appareil. Zappro ne peut pas répondre à cette demande : réessayer avec un nouveau code ne terminera pas la connexion.",
       "until": "jusqu'au {{date}}"
     },
     "zernioHistorySync": {
@@ -1171,7 +1171,7 @@
     "zeroMessages": "Aucun message envoyé",
     "noSession": {
       "title": "Aucune session WhatsApp active n'est connectée.",
-      "desc": "Pour vérifier des numéros de téléphone, OpenWA nécessite au moins une session authentifiée.",
+      "desc": "Pour vérifier des numéros de téléphone, Zappro nécessite au moins une session authentifiée.",
       "goToSessions": "Aller aux sessions"
     },
     "tabs": {
@@ -1299,7 +1299,7 @@
       "postgres": "PostgreSQL",
       "postgresDesc": "Base de données prête pour la production",
       "useBuiltIn": "Utiliser le conteneur PostgreSQL intégré",
-      "builtInDesc": "OpenWA gérera un conteneur PostgreSQL pour vous",
+      "builtInDesc": "Zappro gérera un conteneur PostgreSQL pour vous",
       "dbName": "Nom de la base de données",
       "schema": "Schéma",
       "schemaDesc": "Schéma PostgreSQL (ignoré pour SQLite). Par défaut 'public'. Le schéma doit déjà exister.",
@@ -1334,7 +1334,7 @@
       "enable": "Activer Redis",
       "enableDesc": "Utilisé pour le cache, les files d'attente BullMQ, les compteurs de limitation de débit et la diffusion WebSocket multi-nœuds",
       "useBuiltIn": "Utiliser le conteneur Redis intégré",
-      "builtInDesc": "OpenWA gérera un conteneur Redis pour vous",
+      "builtInDesc": "Zappro gérera un conteneur Redis pour vous",
       "queueTitle": "Activer le système de file d'attente BullMQ",
       "queueDesc": "Utiliser des files d'attente pour une livraison fiable des messages et des webhooks",
       "statsTitle": "Statistiques de la file d'attente",
@@ -1356,7 +1356,7 @@
       "s3": "Amazon S3",
       "s3Desc": "Stockage cloud (compatible S3)",
       "useBuiltIn": "Utiliser le conteneur MinIO intégré",
-      "builtInDesc": "OpenWA gérera un conteneur MinIO (compatible S3) pour vous",
+      "builtInDesc": "Zappro gérera un conteneur MinIO (compatible S3) pour vous",
       "storagePath": "Chemin de stockage",
       "bucket": "Nom du bucket",
       "region": "Région",
@@ -1415,7 +1415,7 @@
       "importFailed": "Impossible d'importer les données",
       "importOk": "Données importées",
       "importConfirm": "L'importation REMPLACERA toutes les données actuelles par la sauvegarde ({{rows}} lignes). Cette action est irréversible. Continuer ?",
-      "invalidFile": "Ce fichier n'est pas une sauvegarde de données OpenWA valide.",
+      "invalidFile": "Ce fichier n'est pas une sauvegarde de données Zappro valide.",
       "importTooLarge": "La sauvegarde dépasse la limite de la requête. Augmentez BODY_SIZE_LIMIT sur le serveur, puis réessayez.",
       "importStopped": "Le serveur s'est arrêté pendant l'importation et l'a annulée : vos données sont inchangées. Importez à nouveau le même fichier une fois le serveur revenu.",
       "importUnknown": "Résultat de l'importation inconnu"
@@ -1451,7 +1451,7 @@
     "uninstallConfirm": "Désinstaller « {{name}} » ? Cela supprime ses fichiers.",
     "empty": {
       "title": "Aucun plugin trouvé",
-      "description": "Installez des plugins pour étendre les fonctionnalités d'OpenWA"
+      "description": "Installez des plugins pour étendre les fonctionnalités d'Zappro"
     },
     "config": {
       "title": "Configurer {{name}}",
@@ -1474,7 +1474,7 @@
       "trustWarning": "Les plugins s'exécutent avec tous les privilèges du processus de la passerelle — le bac à sable contient les plantages, pas le code malveillant. N'installez que des plugins de confiance.",
       "choose": "Choisir un fichier .zip…",
       "tooLarge": "Le fichier dépasse la limite de 5 MB.",
-      "catalogHint": "Installez directement depuis le catalogue de plugins OpenWA. Le .zip est récupéré côté serveur via la protection SSRF, puis validé et exécuté en sandbox.",
+      "catalogHint": "Installez directement depuis le catalogue de plugins Zappro. Le .zip est récupéré côté serveur via la protection SSRF, puis validé et exécuté en sandbox.",
       "catalogTeaser": "Vous cherchez des plugins ?",
       "catalogTeaserSuffix": "parcourt la place de marché officielle.",
       "tabCatalog": "Catalogue",

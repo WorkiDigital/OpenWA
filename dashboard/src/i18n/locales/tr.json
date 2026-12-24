@@ -7,7 +7,7 @@
     "requestTimeout": "Ağ geçidi zamanında yanıt vermedi. Bir değişiklik yine de uygulanmış olabilir: tekrar denemeden önce kontrol edin."
   },
   "common": {
-    "appName": "OpenWA",
+    "appName": "Zappro",
     "updateAvailable": "v{{version}} mevcut",
     "loading": "Yükleniyor...",
     "cancel": "İptal",
@@ -685,7 +685,7 @@
       "tos_block": "WhatsApp tarafından engellendi",
       "proxy_block": "Bağlantı engellendi",
       "passkey_required": "Geçiş anahtarı gerekli",
-      "passkey_required_note": "WhatsApp, bu cihazın bağlanmasını tamamlamak için bir geçiş anahtarı istedi. OpenWA bu isteğe yanıt veremez, bu yüzden yeni bir kodla yeniden denemek bağlantıyı tamamlamaz.",
+      "passkey_required_note": "WhatsApp, bu cihazın bağlanmasını tamamlamak için bir geçiş anahtarı istedi. Zappro bu isteğe yanıt veremez, bu yüzden yeni bir kodla yeniden denemek bağlantıyı tamamlamaz.",
       "until": "{{date}} tarihine kadar"
     },
     "zernioHistorySync": {
@@ -1165,7 +1165,7 @@
     "zeroMessages": "Mesaj Gönderilmez",
     "noSession": {
       "title": "Bağlı WhatsApp oturumu yok.",
-      "desc": "Telefon numaralarını kontrol etmek için OpenWA, kimliği doğrulanmış en az bir oturum gerektirir.",
+      "desc": "Telefon numaralarını kontrol etmek için Zappro, kimliği doğrulanmış en az bir oturum gerektirir.",
       "goToSessions": "Oturumlara Git"
     },
     "tabs": {
@@ -1290,7 +1290,7 @@
       "postgres": "PostgreSQL",
       "postgresDesc": "Prodüksiyona hazır veritabanı",
       "useBuiltIn": "Dahili PostgreSQL Konteynerini Kullan",
-      "builtInDesc": "OpenWA sizin için bir PostgreSQL konteynerini yönetecektir",
+      "builtInDesc": "Zappro sizin için bir PostgreSQL konteynerini yönetecektir",
       "dbName": "Veritabanı Adı",
       "schema": "Şema (Schema)",
       "schemaDesc": "PostgreSQL şeması (SQLite için yok sayılır). Varsayılan 'public'. Şema zaten mevcut olmalıdır.",
@@ -1325,7 +1325,7 @@
       "enable": "Redis'i Etkinleştir",
       "enableDesc": "Önbelleğe alma, BullMQ kuyrukları, hız sınırı sayaçları ve çok düğümlü WebSocket dağıtımı için kullanılır",
       "useBuiltIn": "Dahili Redis Konteynerini Kullan",
-      "builtInDesc": "OpenWA sizin için bir Redis konteynerini yönetecektir",
+      "builtInDesc": "Zappro sizin için bir Redis konteynerini yönetecektir",
       "queueTitle": "BullMQ Kuyruk Sistemini Etkinleştir",
       "queueDesc": "Güvenilir mesaj ve webhook iletimi için mesaj kuyruklarını kullanın",
       "statsTitle": "Kuyruk İstatistikleri",
@@ -1348,7 +1348,7 @@
       "s3": "Amazon S3",
       "s3Desc": "Bulut depolama (S3 uyumlu)",
       "useBuiltIn": "Dahili MinIO Konteynerini Kullan",
-      "builtInDesc": "OpenWA sizin için bir MinIO (S3 uyumlu) konteynerini yönetecektir",
+      "builtInDesc": "Zappro sizin için bir MinIO (S3 uyumlu) konteynerini yönetecektir",
       "storagePath": "Depolama Yolu",
       "bucket": "Kova (Bucket) Adı",
       "region": "Bölge (Region)",
@@ -1385,7 +1385,7 @@
       "importFailed": "Veriler içe aktarılamadı",
       "importOk": "Veriler içe aktarıldı",
       "importConfirm": "İçe aktarma işlemi mevcut tüm verileri yedekle ({{rows}} satır) DEĞİŞTİRECEKTİR. Bu işlem geri alınamaz. Devam edilsin mi?",
-      "invalidFile": "Bu dosya geçerli bir OpenWA veri yedeği değil.",
+      "invalidFile": "Bu dosya geçerli bir Zappro veri yedeği değil.",
       "importTooLarge": "Yedekleme, istek sınırı için çok büyük. Sunucudaki BODY_SIZE_LIMIT değerini artırın ve tekrar deneyin.",
       "importStopped": "Sunucu içe aktarma sırasında durdu ve işlemi geri aldı, verileriniz değişmedi. Sunucu yeniden çalıştığında aynı dosyayı tekrar içe aktarın.",
       "importUnknown": "İçe aktarma sonucu bilinmiyor"
@@ -1442,7 +1442,7 @@
     "uninstallConfirm": "\"{{name}}\" kaldırılsın mı? Bu işlem dosyalarını silecektir.",
     "empty": {
       "title": "Yüklü eklenti yok",
-      "description": "OpenWA'nın yapabileceklerini genişletmek için bir eklenti yükleyin."
+      "description": "Zappro'nın yapabileceklerini genişletmek için bir eklenti yükleyin."
     },
     "config": {
       "title": "{{name}} Yapılandır",
@@ -1465,7 +1465,7 @@
       "trustWarning": "Eklentiler, ağ geçidinin tüm süreç yetkileriyle çalışır — yalıtılmış alan (sandbox) çökmeleri kontrol altına alır, kötü amaçlı kodu değil. Yalnızca güvendiğiniz eklentileri yükleyin.",
       "choose": "Bir .zip dosyası seçin…",
       "tooLarge": "Dosya 5 MB sınırını aşıyor.",
-      "catalogHint": "Doğrudan OpenWA eklenti kataloğundan yükleyin. .zip dosyası SSRF koruması üzerinden sunucu tarafında çekilir, ardından doğrulanır ve korumalı alana alınır.",
+      "catalogHint": "Doğrudan Zappro eklenti kataloğundan yükleyin. .zip dosyası SSRF koruması üzerinden sunucu tarafında çekilir, ardından doğrulanır ve korumalı alana alınır.",
       "catalogTeaser": "Eklenti mi arıyorsunuz?",
       "catalogTeaserSuffix": "resmi pazar yerine göz atın.",
       "tabCatalog": "Katalog",

@@ -7,7 +7,7 @@
     "requestTimeout": "Il gateway non ha risposto in tempo. Una modifica potrebbe comunque essere stata applicata: controlla prima di riprovare."
   },
   "common": {
-    "appName": "OpenWA",
+    "appName": "Zappro",
     "updateAvailable": "v{{version}} disponibile",
     "loading": "Caricamento...",
     "cancel": "Annulla",
@@ -690,7 +690,7 @@
       "tos_block": "Bloccato da WhatsApp",
       "proxy_block": "Connessione bloccata",
       "passkey_required": "Passkey richiesta",
-      "passkey_required_note": "WhatsApp ha richiesto una passkey per completare il collegamento di questo dispositivo. OpenWA non può rispondere a questa richiesta, quindi riprovare con un nuovo codice non completerà il collegamento.",
+      "passkey_required_note": "WhatsApp ha richiesto una passkey per completare il collegamento di questo dispositivo. Zappro non può rispondere a questa richiesta, quindi riprovare con un nuovo codice non completerà il collegamento.",
       "until": "fino al {{date}}"
     },
     "zernioHistorySync": {
@@ -1171,7 +1171,7 @@
     "zeroMessages": "Zero messaggi inviati",
     "noSession": {
       "title": "Nessuna sessione WhatsApp connessa.",
-      "desc": "Per verificare i numeri di telefono, OpenWA richiede almeno una sessione autenticata.",
+      "desc": "Per verificare i numeri di telefono, Zappro richiede almeno una sessione autenticata.",
       "goToSessions": "Vai alle sessioni"
     },
     "tabs": {
@@ -1299,7 +1299,7 @@
       "postgres": "PostgreSQL",
       "postgresDesc": "Database pronto per la produzione",
       "useBuiltIn": "Usa Container PostgreSQL Integrato",
-      "builtInDesc": "OpenWA gestirà un container PostgreSQL per te",
+      "builtInDesc": "Zappro gestirà un container PostgreSQL per te",
       "dbName": "Nome Database",
       "schema": "Schema",
       "schemaDesc": "Schema PostgreSQL (ignorato per SQLite). Predefinito 'public'. Lo schema deve esistere già.",
@@ -1334,7 +1334,7 @@
       "enable": "Abilita Redis",
       "enableDesc": "Usato per la cache, le code BullMQ, i contatori di rate limiting e la distribuzione WebSocket multi-nodo",
       "useBuiltIn": "Usa Container Redis Integrato",
-      "builtInDesc": "OpenWA gestirà un container Redis per te",
+      "builtInDesc": "Zappro gestirà un container Redis per te",
       "queueTitle": "Abilita Sistema di Code BullMQ",
       "queueDesc": "Usa le code di messaggi per una consegna affidabile di messaggi e webhook",
       "statsTitle": "Statistiche delle Code",
@@ -1356,7 +1356,7 @@
       "s3": "Amazon S3",
       "s3Desc": "Archiviazione Cloud (compatibile con S3)",
       "useBuiltIn": "Usa Container MinIO Integrato",
-      "builtInDesc": "OpenWA gestirà un container MinIO (compatibile con S3) per te",
+      "builtInDesc": "Zappro gestirà un container MinIO (compatibile con S3) per te",
       "storagePath": "Percorso Archiviazione",
       "bucket": "Nome Bucket",
       "region": "Regione",
@@ -1415,7 +1415,7 @@
       "importFailed": "Impossibile importare i dati",
       "importOk": "Dati importati",
       "importConfirm": "L'importazione SOSTITUIRÀ tutti i dati attuali con il backup ({{rows}} righe). Questa operazione non può essere annullata. Continuare?",
-      "invalidFile": "Questo file non è un backup dati valido di OpenWA.",
+      "invalidFile": "Questo file non è un backup dati valido di Zappro.",
       "importTooLarge": "Il backup supera il limite della richiesta. Aumenta BODY_SIZE_LIMIT sul server e riprova.",
       "importStopped": "Il server si è arrestato durante l'importazione e l'ha annullata, quindi i tuoi dati non sono cambiati. Importa di nuovo lo stesso file quando il server sarà tornato disponibile.",
       "importUnknown": "Esito dell'importazione sconosciuto"
@@ -1451,7 +1451,7 @@
     "uninstallConfirm": "Disinstallare \"{{name}}\"? Questa operazione ne elimina i file.",
     "empty": {
       "title": "Nessun Plugin Trovato",
-      "description": "Installa i plugin per estendere le funzionalità di OpenWA"
+      "description": "Installa i plugin per estendere le funzionalità di Zappro"
     },
     "config": {
       "title": "Configura {{name}}",
@@ -1474,7 +1474,7 @@
       "trustWarning": "I plugin vengono eseguiti con i pieni privilegi del processo del gateway — la sandbox contiene gli arresti anomali, non il codice dannoso. Installa solo plugin di cui ti fidi.",
       "choose": "Scegli un file .zip…",
       "tooLarge": "Il file supera il limite di 5 MB.",
-      "catalogHint": "Installa direttamente dal catalogo dei plugin di OpenWA. Lo .zip viene recuperato lato server tramite la protezione SSRF, quindi validato ed eseguito in sandbox.",
+      "catalogHint": "Installa direttamente dal catalogo dei plugin di Zappro. Lo .zip viene recuperato lato server tramite la protezione SSRF, quindi validato ed eseguito in sandbox.",
       "catalogTeaser": "Cerchi plugin?",
       "catalogTeaserSuffix": "sfoglia il marketplace ufficiale.",
       "tabCatalog": "Catalogo",
