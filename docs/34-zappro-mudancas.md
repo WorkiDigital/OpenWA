@@ -15,7 +15,7 @@ e `X-OpenWA-*`), para não quebrar integrações.
 | Lista (formato clássico) | produção | confirmada no celular |
 | Nome, logo provisório e favicon Zappro | produção e teste | publicado |
 | Ligação de voz com gravação | só teste | experimental |
-| Cartão Pix (`send-pix`) | produção e teste | experimental, exibição no celular a confirmar |
+| Cartão Pix (`send-pix`) | produção e teste | confirmado no celular (recurso não oficial) |
 
 - Produção: branch `main`, serviço `openwa` no EasyPanel.
 - Teste: branch `ligacoes-teste`, serviço `openwa-teste`. **Não fazer merge dessa branch na `main`**
@@ -32,7 +32,7 @@ respondem 501). Detalhes em [06 - API Specification](06-api-specification.md) e 
 - Lista junto com botões, ou `variant: viewonce`, usa native flow e pode não aparecer.
 - O botão `copy` (copiar código, por exemplo uma chave Pix) ainda não foi testado no celular.
 
-## Cartão Pix (experimental)
+## Cartão Pix
 
 `POST /api/sessions/{sessionId}/messages/send-pix`
 
@@ -65,7 +65,6 @@ Usa a biblioteca `baileys-voip` 0.1.3 na própria conexão da sessão. Ligada pe
 
 ## Pendências
 
-- Confirmar o cartão Pix no celular.
 - Testar o botão `copy` no celular.
 - Confirmar a gravação de voz.
 - Venda de acesso à plataforma (multiempresa): em espera. O desenho está em
