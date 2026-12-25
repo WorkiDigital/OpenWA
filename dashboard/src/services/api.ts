@@ -2182,6 +2182,15 @@ interface TestCallResponse {
   call: TestCallState | null;
 }
 
+export const testPixApi = {
+  // Chave fictícia: só para ver o cartão no celular.
+  send: (sessionId: string, chatId: string) =>
+    request<MessageResponse>(`/sessions/${enc(sessionId)}/messages/send-pix`, {
+      method: 'POST',
+      body: JSON.stringify({ chatId, pixKey: 'teste@exemplo.com', keyType: 'EMAIL', merchantName: 'Teste Zappro' }),
+    }),
+};
+
 export const testCallApi = {
   status: (sessionId: string) => request<TestCallResponse>(`/sessions/${enc(sessionId)}/test-call`),
   start: (sessionId: string, number: string) =>

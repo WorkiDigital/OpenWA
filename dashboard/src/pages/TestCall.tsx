@@ -5,7 +5,7 @@ import { PageHeader } from '../components/PageHeader';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useRole } from '../hooks/useRole';
 import { useSessionsQuery } from '../hooks/queries';
-import { testCallApi, type TestCallState } from '../services/api';
+import { testCallApi, testPixApi, type TestCallState } from '../services/api';
 import './NumberChecker.css';
 
 // Experimental page for the calls test branch. Its text is Portuguese only until the feature is approved.
@@ -84,6 +84,17 @@ export function TestCall() {
     };
   }, [finishedId, session]);
   useEffect(() => () => URL.revokeObjectURL(audioUrl.current), []);
+
+  const [pixStatus, setPixStatus] = useState('');
+  const sendPix = async () => {
+    setPixStatus('Enviando…');
+    try {
+      await testPixApi.send(session, `${digits}@c.us`);
+      setPixStatus(`Pix de teste enviado para ${digits}.`);
+    } catch (err) {
+      setPixStatus(`Erro: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
 
   const start = async () => {
     setError('');
@@ -170,6 +181,19 @@ export function TestCall() {
               <span className="error-banner-text">{error}</span>
             </div>
           )}
+        </div>
+
+        <div className="nc-card">
+          <h2 className="nc-card-title">Pix de teste</h2>
+          <p>Envia o cartão Pix (chave fictícia teste@exemplo.com) para o número acima.</p>
+          <button
+            className="nc-btn nc-btn-primary"
+            onClick={() => void sendPix()}
+            disabled={!canWrite || !session || digits.length < 8 || digits.length > 15}
+          >
+            Enviar Pix de teste
+          </button>
+          {pixStatus && <p role="status">{pixStatus}</p>}
         </div>
 
         <div className="nc-card" role="status">
