@@ -185,7 +185,7 @@ export function buildInteractiveRelay(input: InteractiveInput): InteractiveRelay
         }
       : { interactiveMessage };
 
-  const additionalNodes: BinaryNode[] = [
+  const nativeFlowNodes: BinaryNode[] = [
     {
       tag: 'biz',
       attrs: {},
@@ -198,6 +198,11 @@ export function buildInteractiveRelay(input: InteractiveInput): InteractiveRelay
       ],
     },
   ];
+
+  // O cartão Pix só aparece com este nó; o `native_flow` genérico é aceito pelo servidor mas não renderiza.
+  const additionalNodes: BinaryNode[] = isPix
+    ? [{ tag: 'biz', attrs: { native_flow_name: 'payment_info' } }]
+    : nativeFlowNodes;
 
   return { [INTERACTIVE_RELAY_KEY]: { message, additionalNodes } };
 }

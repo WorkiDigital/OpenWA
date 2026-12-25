@@ -111,6 +111,9 @@ describe('buildInteractiveRelay (Pix)', () => {
       nativeFlowMessage: { buttons: { name: string; buttonParamsJson: string }[] };
     };
     expect(msg.body).toBeUndefined();
+    expect(relay.__gapiInteractiveRelay.additionalNodes).toEqual([
+      { tag: 'biz', attrs: { native_flow_name: 'payment_info' } },
+    ]);
     const [button] = msg.nativeFlowMessage.buttons;
     expect(button.name).toBe('payment_info');
     expect(JSON.parse(button.buttonParamsJson).payment_settings[0].pix_static_code).toEqual({
