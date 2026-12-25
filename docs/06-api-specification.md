@@ -2497,6 +2497,17 @@ Send a native WhatsApp poll.
 
 **Errors:** `400` validation failure (option count/length) / session not active / unknown body field · `401` missing/invalid API key · `403` key role below OPERATOR · `404` the `quotedMessageId` could not be resolved (see Quoted sends) · `500` engine error · `409` conflict or engine not ready (retryable) · `501` whatsapp-web.js cannot send a poll to a status or broadcast list (`@broadcast`), nor one with `quotedMessageId` to a channel (`<id>@newsletter`); nothing is sent · `422` the `Idempotency-Key` was already used for a different request (see [Idempotent sends](#idempotent-sends)) · `503` Baileys recipient lookup failed or timed out before the operation was sent, or WhatsApp rate-limited the send (code 429: nothing was sent, the `Idempotency-Key` is freed) or timed out a query it awaits (code 408: the outcome is not proven, the key stays taken), or the connection closed before the message was written (nothing was sent, the `Idempotency-Key` is freed)
 
+#### POST /api/sessions/:sessionId/messages/send-pix
+
+**Experimental (branch de teste).** Cartão Pix nativo, somente motor Baileys. Não cria cobrança nem confirma pagamento.
+
+| Campo | Obrigatório | Descrição |
+| --- | --- | --- |
+| `chatId` | sim | Destino, ex.: `5585999999999@c.us` |
+| `pixKey` | sim | Chave Pix, até 140 caracteres |
+| `keyType` | sim | `CPF`, `CNPJ`, `PHONE`, `EMAIL` ou `EVP` |
+| `merchantName` | sim | Nome no cartão, até 25 caracteres |
+
 #### POST /api/sessions/:sessionId/messages/send-interactive
 
 Send buttons (link, quick reply, call, copy code) or a selection list.

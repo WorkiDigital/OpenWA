@@ -538,6 +538,16 @@ curl -X POST "$BASE/api/sessions/$SESSION_ID/messages/send-poll" \
   -d '{ "chatId": "1203630000@g.us", "name": "Where should we meet?", "options": ["Park", "Beach", "Downtown"] }'
 ```
 
+#### POST /api/sessions/:sessionId/messages/send-pix
+
+Experimental (branch de teste).
+
+```bash
+curl -X POST "$BASE/api/sessions/$SESSION_ID/messages/send-pix" \
+  -H "X-API-Key: $API_KEY" -H "Content-Type: application/json" \
+  -d '{"chatId":"5585999999999@c.us","pixKey":"chave@exemplo.com","keyType":"EMAIL","merchantName":"Loja"}'
+```
+
 #### POST /api/sessions/:sessionId/messages/send-interactive
 
 Send buttons or a list (Baileys engine only; unofficial, rendering varies by device). Full field table in the API specification. For lists, send `list` alone (no `buttons`, no `variant`) so the classic format is used.
