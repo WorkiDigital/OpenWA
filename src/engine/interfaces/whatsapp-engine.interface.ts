@@ -527,11 +527,14 @@ export interface PollInput extends Quotable {
  * [G-API fork] Interactive message (native-flow buttons / list). Unofficial: WhatsApp only renders these
  * reliably for Business senders and may drop or show them as unsupported on some clients.
  */
+export type PixKeyType = 'CPF' | 'CNPJ' | 'PHONE' | 'EMAIL' | 'EVP';
+
 export type InteractiveButton =
   | { type: 'reply'; id: string; text: string }
   | { type: 'url'; text: string; url: string }
   | { type: 'call'; text: string; phone: string }
-  | { type: 'copy'; text: string; code: string };
+  | { type: 'copy'; text: string; code: string }
+  | { type: 'pix'; text: string; key: string; keyType: PixKeyType };
 
 export interface InteractiveListRow {
   id: string;

@@ -7,6 +7,7 @@
  * clients (older apps, some iOS/Web versions) show "message not supported" or nothing. Two wire
  * variants are offered so they can be tried without a redeploy.
  */
+import { randomBytes } from 'crypto';
 import type { BinaryNode } from '@whiskeysockets/baileys';
 import type { InteractiveButton, InteractiveInput } from '../interfaces/whatsapp-engine.interface';
 
@@ -47,6 +48,32 @@ function nativeFlowButton(button: InteractiveButton): { name: string; buttonPara
         name: 'cta_copy',
         buttonParamsJson: JSON.stringify({ display_text: button.text, id: button.code, copy_code: button.code }),
       };
+    case 'pix': {
+      // Cartão Pix nativo (`payment_info`). Valores zerados: só apresenta a chave, não cobra.
+      const zero = { value: 0, offset: 100 };
+      return {
+        name: 'payment_info',
+        buttonParamsJson: JSON.stringify({
+          currency: 'BRL',
+          total_amount: zero,
+          reference_id: randomBytes(8).toString('hex').toUpperCase(),
+          type: 'physical-goods',
+          order: {
+            status: 'pending',
+            subtotal: zero,
+            order_type: 'ORDER',
+            items: [{ name: '', amount: zero, quantity: 0, sale_amount: zero }],
+          },
+          payment_settings: [
+            {
+              type: 'pix_static_code',
+              pix_static_code: { merchant_name: button.text, key: button.key, key_type: button.keyType },
+            },
+          ],
+          share_payment_status: false,
+        }),
+      };
+    }
   }
 }
 
@@ -57,6 +84,9 @@ export function validateInteractive(input: InteractiveInput): string | null {
   if (!buttons.length && !input.list) return 'Provide buttons or a list';
   if (buttons.length + (input.list ? 1 : 0) > MAX_INTERACTIVE_BUTTONS) {
     return `At most ${MAX_INTERACTIVE_BUTTONS} buttons (a list counts as one)`;
+  }
+  if (buttons.some(b => b.type === 'pix') && (buttons.length > 1 || input.list)) {
+    return 'The Pix button must be the only button of the message';
   }
   const ids = new Set<string>();
   for (const b of buttons) {
@@ -127,12 +157,21 @@ export function buildInteractiveRelay(input: InteractiveInput): InteractiveRelay
     });
   }
 
-  const interactiveMessage: Record<string, unknown> = {
-    body: { text: input.text },
-    nativeFlowMessage: { buttons, messageParamsJson: '' },
-    ...(input.title ? { header: { title: input.title, subtitle: '', hasMediaAttachment: false } } : {}),
-    ...(input.footer ? { footer: { text: input.footer } } : {}),
-  };
+  // O cartão Pix vai sem corpo, cabeçalho ou rodapé
+  const isPix = (input.buttons ?? []).some(b => b.type === 'pix');
+  const interactiveMessage: Record<string, unknown> = isPix
+    ? {
+        nativeFlowMessage: {
+          buttons,
+          messageParamsJson: JSON.stringify({ from: 'api', templateId: randomBytes(16).toString('hex') }),
+        },
+      }
+    : {
+        body: { text: input.text },
+        nativeFlowMessage: { buttons, messageParamsJson: '' },
+        ...(input.title ? { header: { title: input.title, subtitle: '', hasMediaAttachment: false } } : {}),
+        ...(input.footer ? { footer: { text: input.footer } } : {}),
+      };
 
   const message =
     input.variant === 'viewonce'

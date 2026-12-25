@@ -1,4 +1,5 @@
 import type { SendInteractiveDto } from './dto/send-interactive.dto';
+import type { SendPixDto } from './dto/send-pix.dto';
 import { Injectable, BadRequestException, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, ObjectLiteral, Repository } from 'typeorm';
@@ -338,6 +339,10 @@ export class MessageService implements PluginMessagePort {
   /** [G-API fork] Native-flow buttons / list. */
   sendInteractive(sessionId: string, dto: SendInteractiveDto): Promise<MessageResponseDto> {
     return this.sender.sendInteractive(sessionId, dto);
+  }
+
+  sendPix(sessionId: string, dto: SendPixDto): Promise<MessageResponseDto> {
+    return this.sender.sendPix(sessionId, dto);
   }
 
   sendSticker(sessionId: string, dto: SendMediaMessageDto): Promise<MessageResponseDto> {
