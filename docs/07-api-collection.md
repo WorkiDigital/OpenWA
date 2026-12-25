@@ -540,7 +540,7 @@ curl -X POST "$BASE/api/sessions/$SESSION_ID/messages/send-poll" \
 
 #### POST /api/sessions/:sessionId/messages/send-pix
 
-Experimental (branch de teste).
+Experimental.
 
 ```bash
 curl -X POST "$BASE/api/sessions/$SESSION_ID/messages/send-pix" \
