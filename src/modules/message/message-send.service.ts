@@ -51,6 +51,7 @@ import type {
 } from '../../engine/interfaces/whatsapp-engine.interface';
 import { validateInteractive } from '../../engine/adapters/baileys-interactive';
 import type { SendInteractiveDto } from './dto/send-interactive.dto';
+import type { SendPixDto } from './dto/send-pix.dto';
 import { TemplateService } from '../template/template.service';
 import { renderedLength, renderTemplate, TemplateRenderError } from '../../common/utils/template-render';
 import { createLogger } from '../../common/services/logger.service';
@@ -1112,7 +1113,8 @@ export class MessageSendService {
           if (!b.id) throw new BadRequestException(`${where}.id is required for a reply button`);
           return { type: 'reply', id: b.id, text: b.text };
         case 'url':
-          if (!b.url || !/^https?:\/\//i.test(b.url)) throw new BadRequestException(`${where}.url must be an http(s) link`);
+          if (!b.url || !/^https?:\/\//i.test(b.url))
+            throw new BadRequestException(`${where}.url must be an http(s) link`);
           return { type: 'url', text: b.text, url: b.url };
         case 'call':
           if (!b.phone) throw new BadRequestException(`${where}.phone is required for a call button`);
@@ -1122,14 +1124,32 @@ export class MessageSendService {
           return { type: 'copy', text: b.text, code: b.code };
       }
     });
-    const input: InteractiveInput = {
+    return this.dispatchInteractive(sessionId, dto, {
       text: dto.text,
       title: dto.title,
       footer: dto.footer,
       buttons,
       list: dto.list,
       variant: dto.variant,
-    };
+    });
+  }
+
+  /** Native Pix card. `text` is only the stored record: the card itself has no body. */
+  async sendPix(sessionId: string, dto: SendPixDto): Promise<MessageResponseDto> {
+    const text = `Chave Pix de ${dto.merchantName}: ${dto.pixKey}`;
+    return this.dispatchInteractive(
+      sessionId,
+      { chatId: dto.chatId, text },
+      { text, buttons: [{ type: 'pix', text: dto.merchantName, key: dto.pixKey, keyType: dto.keyType }] },
+    );
+  }
+
+  private async dispatchInteractive(
+    sessionId: string,
+    dto: { chatId: string; text: string },
+    input: InteractiveInput,
+  ): Promise<MessageResponseDto> {
+    const buttons = input.buttons;
     const invalid = validateInteractive(input);
     if (invalid) throw new BadRequestException(invalid);
 
@@ -1141,7 +1161,7 @@ export class MessageSendService {
         chatId: finalDto.chatId,
         body: finalDto.text,
         type: 'interactive',
-        metadata: { interactive: { buttons, list: finalDto.list ?? null, title: finalDto.title, footer: finalDto.footer } },
+        metadata: { interactive: { buttons, list: input.list ?? null, title: input.title, footer: input.footer } },
       }),
     );
     if (!engine.sendInteractiveMessage) {

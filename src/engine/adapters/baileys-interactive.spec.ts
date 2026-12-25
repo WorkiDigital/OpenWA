@@ -28,12 +28,19 @@ describe('[G-API fork] baileys-interactive', () => {
     const names = im.nativeFlowMessage.buttons.map((b: { name: string }) => b.name);
     expect(names).toEqual(['quick_reply', 'cta_url', 'cta_call', 'cta_copy', 'single_select']);
     expect(JSON.parse(im.nativeFlowMessage.buttons[0].buttonParamsJson)).toEqual({ display_text: 'Sim', id: 'sim' });
-    expect(JSON.parse(im.nativeFlowMessage.buttons[4].buttonParamsJson).sections[0].rows[0]).toMatchObject({ id: 'b1', title: 'Chocolate' });
+    expect(JSON.parse(im.nativeFlowMessage.buttons[4].buttonParamsJson).sections[0].rows[0]).toMatchObject({
+      id: 'b1',
+      title: 'Chocolate',
+    });
     expect(additionalNodes[0].tag).toBe('biz');
   });
 
   it('wraps in viewOnceMessage for the viewonce variant', () => {
-    const relay = buildInteractiveRelay({ text: 'x', buttons: [{ type: 'reply', id: 'a', text: 'A' }], variant: 'viewonce' });
+    const relay = buildInteractiveRelay({
+      text: 'x',
+      buttons: [{ type: 'reply', id: 'a', text: 'A' }],
+      variant: 'viewonce',
+    });
     const msg = relay[INTERACTIVE_RELAY_KEY].message as { viewOnceMessage: { message: Record<string, unknown> } };
     expect(msg.viewOnceMessage.message.interactiveMessage).toBeDefined();
   });
@@ -42,7 +49,13 @@ describe('[G-API fork] baileys-interactive', () => {
     expect(validateInteractive({ text: 'x' })).toMatch(/buttons or a list/);
     expect(validateInteractive({ text: '', buttons: [{ type: 'reply', id: 'a', text: 'A' }] })).toMatch(/text/);
     expect(
-      validateInteractive({ text: 'x', buttons: [{ type: 'reply', id: 'a', text: 'A' }, { type: 'reply', id: 'a', text: 'B' }] }),
+      validateInteractive({
+        text: 'x',
+        buttons: [
+          { type: 'reply', id: 'a', text: 'A' },
+          { type: 'reply', id: 'a', text: 'B' },
+        ],
+      }),
     ).toMatch(/Duplicated/);
     expect(validateInteractive({ text: 'x', buttons: [{ type: 'reply', id: 'a', text: 'A' }] })).toBeNull();
   });
@@ -53,16 +66,57 @@ describe('[G-API fork] classic list', () => {
     const relay = buildInteractiveRelay({
       chatId: 'x@c.us',
       text: 'Escolha o setor',
-      list: { buttonText: 'Setores', sections: [{ rows: [{ id: 'menu:1', title: 'Celulares' }, { id: 'menu:2', title: 'Acessórios' }] }] },
+      list: {
+        buttonText: 'Setores',
+        sections: [
+          {
+            rows: [
+              { id: 'menu:1', title: 'Celulares' },
+              { id: 'menu:2', title: 'Acessórios' },
+            ],
+          },
+        ],
+      },
     } as never)[INTERACTIVE_RELAY_KEY];
     expect(relay.message).toEqual({
       listMessage: {
         description: 'Escolha o setor',
         buttonText: 'Setores',
         listType: 1,
-        sections: [{ title: '', rows: [{ title: 'Celulares', description: '', rowId: 'menu:1' }, { title: 'Acessórios', description: '', rowId: 'menu:2' }] }],
+        sections: [
+          {
+            title: '',
+            rows: [
+              { title: 'Celulares', description: '', rowId: 'menu:1' },
+              { title: 'Acessórios', description: '', rowId: 'menu:2' },
+            ],
+          },
+        ],
       },
     });
-    expect(relay.additionalNodes).toEqual([{ tag: 'biz', attrs: {}, content: [{ tag: 'list', attrs: { type: 'product_list', v: '2' } }] }]);
+    expect(relay.additionalNodes).toEqual([
+      { tag: 'biz', attrs: {}, content: [{ tag: 'list', attrs: { type: 'product_list', v: '2' } }] },
+    ]);
+  });
+});
+
+describe('buildInteractiveRelay (Pix)', () => {
+  it('sends a payment_info button with the static key and no body', () => {
+    const relay = buildInteractiveRelay({
+      text: 'x',
+      buttons: [{ type: 'pix', text: 'Loja', key: 'a@b.com', keyType: 'EMAIL' }],
+    });
+    const msg = relay.__gapiInteractiveRelay.message.interactiveMessage as {
+      body?: unknown;
+      nativeFlowMessage: { buttons: { name: string; buttonParamsJson: string }[] };
+    };
+    expect(msg.body).toBeUndefined();
+    const [button] = msg.nativeFlowMessage.buttons;
+    expect(button.name).toBe('payment_info');
+    expect(JSON.parse(button.buttonParamsJson).payment_settings[0].pix_static_code).toEqual({
+      merchant_name: 'Loja',
+      key: 'a@b.com',
+      key_type: 'EMAIL',
+    });
   });
 });

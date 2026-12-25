@@ -134,6 +134,7 @@ describe('role of every message and session route', () => {
     sendAlbum: ApiKeyRole.OPERATOR,
     sendPoll: ApiKeyRole.OPERATOR,
     sendInteractive: ApiKeyRole.OPERATOR, // [G-API fork]
+    sendPix: ApiKeyRole.OPERATOR,
     reply: ApiKeyRole.OPERATOR,
     clickButton: ApiKeyRole.OPERATOR,
     forward: ApiKeyRole.OPERATOR,

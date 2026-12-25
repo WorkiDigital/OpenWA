@@ -1,4 +1,5 @@
 import { SendInteractiveDto } from './dto/send-interactive.dto';
+import { SendPixDto } from './dto/send-pix.dto';
 import {
   BadRequestException,
   Controller,
@@ -576,6 +577,24 @@ export class MessageController {
     @Body() dto: SendInteractiveDto,
   ): Promise<MessageResponseDto> {
     return this.messageService.sendInteractive(sessionId, dto);
+  }
+
+  // Cartão Pix nativo (unofficial, Baileys only).
+  @ChatScoped('fenced')
+  @Capability(ApiKeyCapability.MESSAGES_SEND)
+  @Post('send-pix')
+  @IdempotentSend()
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @ApiOperation({ summary: 'Send a native Pix card (unofficial, Baileys engine only; does not charge or confirm)' })
+  @ApiParam({ name: 'sessionId', description: 'Session ID' })
+  @ApiBody({ type: SendPixDto })
+  @ApiResponse({ status: 201, description: 'Pix card sent', type: MessageResponseDto })
+  @ApiResponse({ status: 409, description: ENGINE_NOT_READY_409 })
+  @ApiResponse({ status: 400, description: RECIPIENT_UNREACHABLE_400 })
+  @ApiResponse({ status: 501, description: 'The session engine has no interactive send (use ENGINE_TYPE=baileys)' })
+  @ApiResponse({ status: 503, description: SEND_503 })
+  async sendPix(@Param('sessionId') sessionId: string, @Body() dto: SendPixDto): Promise<MessageResponseDto> {
+    return this.messageService.sendPix(sessionId, dto);
   }
 
   @ChatQuotedAllowed()
