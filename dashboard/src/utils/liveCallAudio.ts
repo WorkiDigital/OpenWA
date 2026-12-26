@@ -34,6 +34,7 @@ export class LiveCallAudio {
   private playAt = 0;
   private timer?: ReturnType<typeof setInterval>;
   private busy = false;
+  private tone?: OscillatorNode;
 
   /** Opens (or changes) the microphone. Asks the browser for permission the first time. */
   async useMicrophone(deviceId: string): Promise<void> {
@@ -65,6 +66,29 @@ export class LiveCallAudio {
     await this.context.setSinkId?.(deviceId);
   }
 
+  /** The "calling" tone while the other phone rings: 425 Hz, 1 s on and 4 s off, as on Brazilian lines. */
+  ringing(on: boolean): void {
+    if (!on) {
+      this.tone?.stop();
+      this.tone = undefined;
+      return;
+    }
+    if (this.tone) return;
+    const gain = this.context.createGain();
+    gain.gain.value = 0;
+    const now = this.context.currentTime;
+    // Scheduled past the 60 s ring limit.
+    for (let at = 0; at < 70; at += 5) {
+      gain.gain.setValueAtTime(0.12, now + at);
+      gain.gain.setValueAtTime(0, now + at + 1);
+    }
+    gain.connect(this.context.destination);
+    this.tone = this.context.createOscillator();
+    this.tone.frequency.value = 425;
+    this.tone.connect(gain);
+    this.tone.start();
+  }
+
   /** Starts exchanging audio with the server while the call is up. */
   start(sessionId: string): void {
     if (this.timer) return;
@@ -73,6 +97,7 @@ export class LiveCallAudio {
   }
 
   close(): void {
+    this.ringing(false);
     clearInterval(this.timer);
     this.timer = undefined;
     this.processor?.disconnect();

@@ -101,6 +101,7 @@ export function TestCall() {
   // The exchange starts when the other side answers and everything closes with the call.
   const status = call?.status;
   useEffect(() => {
+    live.current?.ringing(status === 'offering' || status === 'ringing');
     if (status === 'active') live.current?.start(session);
     if (status === 'ended') closeAudio();
   }, [status, session]);
