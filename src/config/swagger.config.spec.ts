@@ -230,6 +230,10 @@ describe('PUBLIC_PATHS drift guard', () => {
     'src/modules/infra/infra-status.controller.ts',
     'src/modules/integration/ingress.controller.ts',
     'src/modules/metrics/metrics.controller.ts',
+    // GET only: a random 256-bit link token, 15 minutes, checked in constant time.
+    'src/modules/session/pairing-link.controller.ts',
+    // Verified by the per-session HMAC signature of the raw body.
+    'src/modules/zernio-webhook/zernio-webhook.controller.ts',
   ];
 
   function listTsFiles(dir: string, out: string[] = []): string[] {

@@ -29,12 +29,18 @@ export class ZernioWebhookController {
   constructor(private readonly webhook: ZernioWebhookService) {}
 
   @Post(':sessionId')
-  @ApiParam({ name: 'sessionId', type: String, description: "The Zernio-engine session this delivery belongs to." })
+  @ApiParam({ name: 'sessionId', type: String, description: 'The Zernio-engine session this delivery belongs to.' })
   @ApiOkResponse({ description: 'Delivery verified and handed to the session.' })
   @ApiResponse({ status: 400, description: 'Body did not parse as JSON.' })
-  @ApiResponse({ status: 401, description: 'Missing/invalid signature, or the session has no webhook secret configured.' })
+  @ApiResponse({
+    status: 401,
+    description: 'Missing/invalid signature, or the session has no webhook secret configured.',
+  })
   @ApiResponse({ status: 404, description: 'No such session, or it does not run the Zernio engine.' })
-  @ApiResponse({ status: 503, description: 'Verified, but the session has no live Zernio engine right now — retry later.' })
+  @ApiResponse({
+    status: 503,
+    description: 'Verified, but the session has no live Zernio engine right now — retry later.',
+  })
   async receive(
     @Param('sessionId') sessionId: string,
     @Req() req: Request & { rawBody?: Buffer },
@@ -43,6 +49,8 @@ export class ZernioWebhookController {
     const rawBody = req.rawBody ?? Buffer.alloc(0);
     const signature = (req.headers['x-zernio-signature'] ?? req.headers['x-late-signature']) as string | undefined;
     const outcome = await this.webhook.handle(sessionId, rawBody, signature);
-    res.status(STATUS_BY_OUTCOME[outcome]).json({ outcome });
+    // The body must not tell the two 404 cases apart: that would reveal which session ids exist.
+    const visible = outcome === 'not_a_zernio_session' ? 'session_not_found' : outcome;
+    res.status(STATUS_BY_OUTCOME[outcome]).json({ outcome: visible });
   }
 }
