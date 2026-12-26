@@ -46,7 +46,7 @@ respondem 501). Detalhes em [06 - API Specification](06-api-specification.md) e 
 - Precisa do nó `<biz native_flow_name="payment_info"/>`. Com o nó `native_flow` genérico, a mensagem
   é entregue e não aparece.
 - Não é um recurso oficial do WhatsApp para contas conectadas por QR code; pode deixar de funcionar.
-- Na página **Test call** do painel de teste (não existe na produção) há um botão que envia um Pix com chave fictícia.
+- No **Testador de mensagens** do painel há o tipo **Pix** (por enquanto só no painel de teste).
 
 ## Ligação de voz (experimental)
 
