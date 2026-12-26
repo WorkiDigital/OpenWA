@@ -1,21 +1,22 @@
 # 34 - Zappro: mudanças do fork Worki
 
-Registro do que foi alterado neste fork (até 24/12/2026). **Zappro** é o nome visível do produto;
+Registro do que foi alterado neste fork (até 26/12/2026). **Zappro** é o nome visível do produto;
 repositório, serviços, URLs e cabeçalhos da API continuam com "openwa" (por exemplo, `X-API-Key`
 e `X-OpenWA-*`), para não quebrar integrações.
 
 ## Situação de cada item
 
-| Item | Onde está | Situação |
-| --- | --- | --- |
-| Atualização para o OpenWA 0.41.5 | produção | publicado |
-| Painel reorganizado (menu no topo no desktop, sem botão de recolher, cartões de sessão compactos) | produção | publicado |
-| Correções: sessões Zernio iniciam sozinhas; 15 min para migrações no boot | produção | publicado |
-| Botões interativos (`send-interactive`) | produção | respostas rápidas confirmadas no celular |
-| Lista (formato clássico) | produção | confirmada no celular |
-| Nome, logo provisório e favicon Zappro | produção e teste | publicado |
-| Ligação de voz com gravação | só teste | experimental |
-| Cartão Pix (`send-pix`) | produção e teste | confirmado no celular (recurso não oficial) |
+| Item                                                                                              | Onde está                               | Situação                                                                                            |
+| ------------------------------------------------------------------------------------------------- | --------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Atualização para o OpenWA 0.41.5                                                                  | produção                                | publicado                                                                                           |
+| Painel reorganizado (menu no topo no desktop, sem botão de recolher, cartões de sessão compactos) | produção                                | publicado                                                                                           |
+| Correções: sessões Zernio iniciam sozinhas; 15 min para migrações no boot                         | produção                                | publicado                                                                                           |
+| Botões interativos (`send-interactive`)                                                           | versão que funciona no iPhone: só teste | resposta, link, ligar e copiar confirmados no iPhone em 26/12; produção ainda tem a versão anterior |
+| Lista (formato clássico)                                                                          | produção e teste                        | confirmada no iPhone                                                                                |
+| Botões e lista no Testador de mensagens                                                           | só teste                                | tela ainda não conferida por uso                                                                    |
+| Nome, logo provisório e favicon Zappro                                                            | produção e teste                        | publicado                                                                                           |
+| Ligação de voz com som ao vivo e gravação                                                         | só teste                                | experimental                                                                                        |
+| Cartão Pix (`send-pix`)                                                                           | produção e teste                        | confirmado no celular (recurso não oficial)                                                         |
 
 - Produção: branch `main`, serviço `openwa` no EasyPanel.
 - Teste: branch `ligacoes-teste`, serviço `openwa-teste`. **Não fazer merge dessa branch na `main`**
@@ -29,8 +30,14 @@ respondem 501). Detalhes em [06 - API Specification](06-api-specification.md) e 
 
 - Mensagem só com lista usa a lista clássica (`listMessage` + nó `biz > list`). A lista no formato
   native flow era aceita pelo servidor, mas não aparecia no celular.
-- Lista junto com botões, ou `variant: viewonce`, usa native flow e pode não aparecer.
-- O botão `copy` (copiar código, por exemplo uma chave Pix) ainda não foi testado no celular.
+- Botões (branch de teste): nó `biz > interactive(native_flow) > native_flow(v=9, name=mixed)`,
+  `messageVersion: 1`, sem nó `bot` e sem cabeçalho de texto (o `title` vai em negrito no corpo).
+  Com o nó `bot`, as mensagens ficavam em "enviada" e nunca eram entregues.
+- **Botão junto com lista na mesma mensagem não aparece no iPhone.** Envie duas mensagens.
+- O toque em resposta rápida e em item de lista chega no webhook `message.received` como
+  `button: { id, text }`. Link, ligar e copiar código não geram evento.
+- Confirmado só em iPhone. Android não foi testado.
+- "Entregue" não garante que o botão foi desenhado: confira na tela do celular.
 
 ## Cartão Pix
 
@@ -53,19 +60,27 @@ respondem 501). Detalhes em [06 - API Specification](06-api-specification.md) e 
 Usa a biblioteca `baileys-voip` 0.1.3 na própria conexão da sessão. Ligada pela variável
 `CALLS_TEST_ENABLED=true`.
 
-| Rota (`/api/sessions/{sessionId}/test-call`) | Função |
-| --- | --- |
-| `GET` | estado do teste |
-| `POST` com `{ "number": "5585999999999" }` | liga e toca uma melodia |
-| `POST /hangup` | desliga |
-| `GET /recording` | baixa a gravação (WAV) do outro lado |
+| Rota (`/api/sessions/{sessionId}/test-call`)           | Função                                         |
+| ------------------------------------------------------ | ---------------------------------------------- |
+| `GET`                                                  | estado do teste                                |
+| `POST` com `{ "number": "5585999999999" }`             | liga                                           |
+| `POST /audio` com `{ "mic": "<base64>", "cursor": 0 }` | envia o microfone e recebe a voz do outro lado |
+| `POST /hangup`                                         | desliga                                        |
+| `GET /recording`                                       | baixa a gravação (WAV) do outro lado           |
 
-- Limites: 60 s tocando e 45 s de conversa. A gravação fica só em memória e se perde no reinício.
-- A chamada foi atendida e a melodia ouvida; a captação da voz do outro lado não foi confirmada.
+- Áudio PCM 16 bits, mono, 16 kHz, trocado por HTTP a cada 180 ms (fora do limite de requisições).
+- Na página **Testar ligação**: "Falar e ouvir pelo computador", escolha de microfone e de saída de
+  áudio (saída só em Chrome/Edge), desligar o microfone e tom de chamando. Sem marcar a opção, toca
+  uma melodia.
+- Limites: 60 s tocando e 3 min de conversa. A gravação fica só em memória: vale a da última ligação.
+- Em 26/12 o servidor recebeu 179 s de voz numa ligação atendida. Falta confirmar se quem atende ouve
+  bem o microfone do computador, o atraso, o eco e o tom de chamando.
 
 ## Pendências
 
-- Testar o botão `copy` no celular.
-- Confirmar a gravação de voz.
+- Publicar em produção os botões corrigidos, os tipos Pix, botões e lista do testador (aguarda aprovação).
+- Recusar botão junto com lista na API, com mensagem de erro.
+- Testar botões e lista no Android.
+- Confirmar o som ao vivo nos dois sentidos da ligação.
 - Venda de acesso à plataforma (multiempresa): em espera. O desenho está em
   [28 - Multi-tenancy](28-multitenancy.md), ainda não implementado.

@@ -1,3 +1,5 @@
+> **Zappro** — fork da Worki Digital. Veja [PROJECT.md](PROJECT.md), [CLAUDE.md](CLAUDE.md) e [o que mudou no fork](docs/34-zappro-mudancas.md). Abaixo, o README original do OpenWA.
+
 <p align="center">
   <img src="docs/logo/openwa_logo.webp" alt="OpenWA Logo" width="200"/>
 </p>
