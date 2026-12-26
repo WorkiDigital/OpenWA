@@ -19800,6 +19800,10 @@
     {
       "name": "media",
       "description": "Media conversion"
+    },
+    {
+      "name": "zernio",
+      "description": "Inbound webhook of the Zernio (official WhatsApp Cloud API) engine"
     }
   ],
   "servers": [

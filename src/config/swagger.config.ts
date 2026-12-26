@@ -310,6 +310,7 @@ export function createSwaggerConfig(): Omit<OpenAPIObject, 'paths'> {
       .addTag('health', 'Health check endpoints')
       .addTag('automation', 'Automation rules (auto-reply)')
       .addTag('media', 'Media conversion')
+      .addTag('zernio', 'Inbound webhook of the Zernio (official WhatsApp Cloud API) engine')
       // ORDER MATTERS. Swagger UI resolves "Try it" against servers[0], substituting the variable
       // defaults — it does not consider the origin the page was served from. A templated server
       // alone therefore aimed every request at `http://localhost:2785`, so on any deployment that

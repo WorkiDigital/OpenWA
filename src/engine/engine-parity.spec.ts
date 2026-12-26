@@ -202,6 +202,10 @@ const UNPREFIXED_FILE_ENGINES: Record<string, readonly AdapterKey[] | typeof SHA
   'message-mapper.ts': SHARED,
   'safe-link-preview.ts': ['baileys'],
   'vcard.ts': SHARED,
+  // The Zernio engine (official Cloud API) is not a column of this matrix, so its refusals count for neither.
+  'zernio-api.ts': [],
+  'zernio-webhook-url.ts': [],
+  'zernio.adapter.ts': [],
 };
 
 function enginesForFile(file: string): readonly AdapterKey[] {

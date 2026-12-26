@@ -1413,6 +1413,21 @@ An auth directory that is a symbolic link (a profile relocated onto another volu
 
 **Errors:** `400` the session id has characters other than letters, digits and hyphens, or is longer than 128 characters · `401` missing/invalid key · `403` key not scoped to this session, or key role below OPERATOR · `404` session not found · `409` credential teardown for the same session name still in flight (retryable; body carries `code: 'SESSION_NAME_TEARDOWN_PENDING'`; on a `409` the row is **not** deleted and no hook/auth-purge runs — retry after cleanup settles), or, on a multi-node deployment, another node currently holds this session's live engine (no `code`; nothing is deleted; send the delete to the owning node), or ownership changed during removal (earlier batches may already be removed) · `421` this node does not hold the session's stored credentials (sent by a node to a peer during paired-node routing, and seen by a client only while an older node relays it during an upgrade; retry) · `503` the session could not be read, checked, claimed or recorded for the delete because the database did not answer (nothing is deleted; a delete whose record the database did not confirm may have been recorded, and repeating it is safe; retry), or, on SQLite, another database transaction stayed open for 10 s before a delete transaction (no further rows are removed; retry), or, on PostgreSQL, a restore is replacing the database (nothing is torn down or removed; retry once it has ended; a restore asked for while a delete runs answers `409`), or the node holding this session's stored credentials could not be reached and this node does not hold the current recorded credential set (nothing is deleted; retry once it is back, or start the session with `relink=true` on a live node, then delete it, and remove that node's session directory and the old linked device by hand), or the paired node failed membership verification (nothing is deleted; retry once it is back and upgraded with the same `SESSION_PROXY_SECRET`)
 
+#### POST /api/sessions/:sessionId/zernio/sync-history
+
+Import the history a Zernio account already holds into the gateway. Manual only; see
+[33 - Zernio official engine](33-zernio-official-engine.md).
+
+**Auth:** API key (OPERATOR)
+
+**Response** `200`, bounded to 200 conversations and 2000 messages per call:
+
+```json
+{ "conversations": 12, "messages": 340, "truncated": false }
+```
+
+**Errors:** `400` not a Zernio-engine session · `401` missing/invalid API key · `403` key role below OPERATOR · `404` session not found · `409` engine not ready (retryable)
+
 ### 6.4.2 Messages
 
 All routes are mounted under `/api/sessions/:sessionId/messages`. Reads (`GET` history, batch status, reactions) accept any valid API key (including VIEWER). All write/send routes require **API key (OPERATOR)** or higher. Single-recipient send routes return `MessageResponseDto { messageId, timestamp }` (`timestamp` is an epoch **number** in seconds; there is no `status` field); `POST send-bulk` instead returns `202` with `BulkMessageResponseDto`. The global ValidationPipe runs `whitelist` + `forbidNonWhitelisted`, so any body field not listed below is rejected with `400`.
@@ -2501,12 +2516,14 @@ Send a native WhatsApp poll.
 
 **Experimental.** Cartão Pix nativo, somente motor Baileys. Não cria cobrança nem confirma pagamento.
 
-| Campo | Obrigatório | Descrição |
-| --- | --- | --- |
-| `chatId` | sim | Destino, ex.: `5585999999999@c.us` |
-| `pixKey` | sim | Chave Pix, até 140 caracteres |
-| `keyType` | sim | `CPF`, `CNPJ`, `PHONE`, `EMAIL` ou `EVP` |
-| `merchantName` | sim | Nome no cartão, até 25 caracteres |
+| Campo          | Obrigatório | Descrição                                |
+| -------------- | ----------- | ---------------------------------------- |
+| `chatId`       | sim         | Destino, ex.: `5585999999999@c.us`       |
+| `pixKey`       | sim         | Chave Pix, até 140 caracteres            |
+| `keyType`      | sim         | `CPF`, `CNPJ`, `PHONE`, `EMAIL` ou `EVP` |
+| `merchantName` | sim         | Nome no cartão, até 25 caracteres        |
+
+**Errors:** `400` validation failure / session not active / unknown body field · `401` missing/invalid API key · `403` key role below OPERATOR · `500` engine error · `409` conflict or engine not ready (retryable) · `422` the `Idempotency-Key` was already used for a different request (see [Idempotent sends](#idempotent-sends)) · `501` the active engine is not Baileys · `503` the recipient lookup failed or timed out, or WhatsApp did not accept the send (see `send-poll`)
 
 #### POST /api/sessions/:sessionId/messages/send-interactive
 
@@ -2586,6 +2603,8 @@ Button `text` is limited to 25 characters. List rows take `id`, `title` (max 24)
 **List format.** A list sent without `buttons` uses the classic `listMessage` format, which displays on more devices than the native-flow list (confirmed on a real phone). A list combined with `buttons`, or sent with `"variant": "viewonce"`, uses the native-flow format, where the list may not be shown. Prefer sending a list on its own, without `variant`.
 
 **Response** `201` — the standard send response (`messageId`, `timestamp`). A tap arrives on the `message.received` webhook as `button: { id, text }`.
+
+**Errors:** `400` validation failure / session not active / unknown body field · `401` missing/invalid API key · `403` key role below OPERATOR · `500` engine error · `409` conflict or engine not ready (retryable) · `422` the `Idempotency-Key` was already used for a different request (see [Idempotent sends](#idempotent-sends)) · `501` the active engine is not Baileys · `503` the recipient lookup failed or timed out, or WhatsApp did not accept the send (see `send-poll`)
 
 #### POST /api/sessions/:sessionId/messages/reply
 
@@ -5470,6 +5489,17 @@ Delete a webhook, scoped to the session.
 No content (empty body; explicit `@HttpCode(204)`).
 
 **Errors:** `401` missing/invalid API key · `403` insufficient role · `404` webhook not found in this session
+
+#### POST /api/zernio-webhook/:sessionId
+
+Receives Zernio's deliveries for a Zernio-engine session. See
+[33 - Zernio official engine](33-zernio-official-engine.md).
+
+**Auth:** public route, verified by the `X-Zernio-Signature` or `X-Late-Signature` HMAC
+
+**Response** `200`: `{ "outcome": "accepted" }`
+
+**Errors:** `400` body is not valid JSON · `401` missing or invalid signature, or no webhook secret on the session · `404` no such session, or it is not a Zernio session · `503` the session has no live engine (retry later)
 
 ### 6.4.9 API Keys
 

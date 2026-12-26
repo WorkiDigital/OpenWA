@@ -49,7 +49,7 @@ describe('docs/29 REST column names only methods a route can reach', () => {
       .filter(
         row =>
           !Object.entries(sources).some(
-            ([path, text]) => !excluded(path) && new RegExp(String.raw`\.${row.method}\(`).test(text),
+            ([path, text]) => !excluded(path) && new RegExp(String.raw`\.${row.method}!?\(`).test(text),
           ),
       )
       .map(row => `${row.method} (${row.rest})`);

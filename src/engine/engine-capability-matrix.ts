@@ -78,6 +78,12 @@ export interface MethodCapability {
  * silent drop.
  */
 export const CURATED_CAPABILITY_EXCEPTIONS: Record<string, MethodCapability> = {
+  sendInteractiveMessage: {
+    wwjs: { status: 'not-available', rootCause: 'library-limitation' },
+    baileys: { status: 'supported' },
+    evidence:
+      'baileys generateWAMessageFromContent + relayMessage(jid, message, { additionalNodes }) (adapters/baileys-messaging.ts, adapters/baileys-interactive.ts), unofficial native-flow buttons and classic list; the wwjs adapter does not implement the method',
+  },
   upsertLabel: {
     wwjs: { status: 'not-available', rootCause: 'library-limitation' },
     baileys: { status: 'supported' },
