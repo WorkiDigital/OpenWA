@@ -22,8 +22,9 @@ describe('[G-API fork] baileys-interactive', () => {
     expect(isInteractiveRelay(relay)).toBe(true);
     const { message, additionalNodes } = relay[INTERACTIVE_RELAY_KEY];
     const im = (message as { interactiveMessage: Record<string, any> }).interactiveMessage;
-    expect(im.body).toEqual({ text: 'Escolha' });
-    expect(im.header.title).toBe('Loja');
+    expect(im.body).toEqual({ text: '*Loja*\n\nEscolha' });
+    expect(im.header).toBeUndefined();
+    expect(im.nativeFlowMessage.messageVersion).toBe(1);
     expect(im.footer).toEqual({ text: 'G-API' });
     const names = im.nativeFlowMessage.buttons.map((b: { name: string }) => b.name);
     expect(names).toEqual(['quick_reply', 'cta_url', 'cta_call', 'cta_copy', 'single_select']);

@@ -3,7 +3,7 @@
 Gateway de WhatsApp da Worki Digital, com painel. É um fork do OpenWA (NestJS, React e motor Baileys).
 
 **Além do original:** lista, botões interativos, cartão Pix, painel reorganizado e ligação de voz
-(experimental). Parte disso está só no ambiente de teste.
+(experimental). A ligação de voz está só no ambiente de teste.
 
 | Para saber | Leia |
 | --- | --- |

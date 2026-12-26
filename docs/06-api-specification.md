@@ -2539,7 +2539,7 @@ Send buttons (link, quick reply, call, copy code) or a selection list.
 | ------- | ------ | -------- | ---------------------- | -------------------------------------- |
 | chatId  | string | Yes      | WhatsApp chat id       | Target chat                            |
 | text    | string | Yes      | max 1024               | Message body                           |
-| title   | string | No       | max 60                 | Header line                            |
+| title   | string | No       | max 60                 | Sent in bold at the start of the body  |
 | footer  | string | No       | max 60                 | Footer line                            |
 | buttons | array  | No\*     | max 10                 | See the button types below             |
 | list    | object | No\*     | max 10 rows in total   | `buttonText` (max 20) and `sections[]` |

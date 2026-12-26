@@ -676,3 +676,10 @@
     border: 1px solid ButtonText;
   }
 }
+
+/* Buttons and list items stack several fields under one label. */
+.message-tester .interactive-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}

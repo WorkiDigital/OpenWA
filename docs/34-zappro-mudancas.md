@@ -6,17 +6,17 @@ e `X-OpenWA-*`), para não quebrar integrações.
 
 ## Situação de cada item
 
-| Item                                                                                              | Onde está                               | Situação                                                                                            |
-| ------------------------------------------------------------------------------------------------- | --------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| Atualização para o OpenWA 0.41.5                                                                  | produção                                | publicado                                                                                           |
-| Painel reorganizado (menu no topo no desktop, sem botão de recolher, cartões de sessão compactos) | produção                                | publicado                                                                                           |
-| Correções: sessões Zernio iniciam sozinhas; 15 min para migrações no boot                         | produção                                | publicado                                                                                           |
-| Botões interativos (`send-interactive`)                                                           | versão que funciona no iPhone: só teste | resposta, link, ligar e copiar confirmados no iPhone em 26/12; produção ainda tem a versão anterior |
-| Lista (formato clássico)                                                                          | produção e teste                        | confirmada no iPhone                                                                                |
-| Botões e lista no Testador de mensagens                                                           | só teste                                | tela ainda não conferida por uso                                                                    |
-| Nome, logo provisório e favicon Zappro                                                            | produção e teste                        | publicado                                                                                           |
-| Ligação de voz com som ao vivo e gravação                                                         | só teste                                | experimental                                                                                        |
-| Cartão Pix (`send-pix`)                                                                           | produção e teste                        | confirmado no celular (recurso não oficial)                                                         |
+| Item                                                                                              | Onde está        | Situação                                                                 |
+| ------------------------------------------------------------------------------------------------- | ---------------- | ------------------------------------------------------------------------ |
+| Atualização para o OpenWA 0.41.5                                                                  | produção         | publicado                                                                |
+| Painel reorganizado (menu no topo no desktop, sem botão de recolher, cartões de sessão compactos) | produção         | publicado                                                                |
+| Correções: sessões Zernio iniciam sozinhas; 15 min para migrações no boot                         | produção         | publicado                                                                |
+| Botões interativos (`send-interactive`)                                                           | produção e teste | resposta, link, ligar e copiar confirmados no iPhone (no teste) em 26/12 |
+| Lista (formato clássico)                                                                          | produção e teste | confirmada no iPhone                                                     |
+| Botões, lista e Pix no Testador de mensagens                                                      | produção e teste | tela ainda não conferida por uso                                         |
+| Nome, logo provisório e favicon Zappro                                                            | produção e teste | publicado                                                                |
+| Ligação de voz com som ao vivo e gravação                                                         | só teste         | experimental                                                             |
+| Cartão Pix (`send-pix`)                                                                           | produção e teste | confirmado no celular (recurso não oficial)                              |
 
 - Produção: branch `main`, serviço `openwa` no EasyPanel.
 - Teste: branch `ligacoes-teste`, serviço `openwa-teste`. **Não fazer merge dessa branch na `main`**
@@ -30,7 +30,7 @@ respondem 501). Detalhes em [06 - API Specification](06-api-specification.md) e 
 
 - Mensagem só com lista usa a lista clássica (`listMessage` + nó `biz > list`). A lista no formato
   native flow era aceita pelo servidor, mas não aparecia no celular.
-- Botões (branch de teste): nó `biz > interactive(native_flow) > native_flow(v=9, name=mixed)`,
+- Botões: nó `biz > interactive(native_flow) > native_flow(v=9, name=mixed)`,
   `messageVersion: 1`, sem nó `bot` e sem cabeçalho de texto (o `title` vai em negrito no corpo).
   Com o nó `bot`, as mensagens ficavam em "enviada" e nunca eram entregues.
 - **Botão junto com lista na mesma mensagem não aparece no iPhone.** Envie duas mensagens.
@@ -53,7 +53,7 @@ respondem 501). Detalhes em [06 - API Specification](06-api-specification.md) e 
 - Precisa do nó `<biz native_flow_name="payment_info"/>`. Com o nó `native_flow` genérico, a mensagem
   é entregue e não aparece.
 - Não é um recurso oficial do WhatsApp para contas conectadas por QR code; pode deixar de funcionar.
-- No **Testador de mensagens** do painel há o tipo **Pix** (por enquanto só no painel de teste).
+- No **Testador de mensagens** do painel há o tipo **Pix**.
 
 ## Ligação de voz (experimental)
 
@@ -78,7 +78,6 @@ Usa a biblioteca `baileys-voip` 0.1.3 na própria conexão da sessão. Ligada pe
 
 ## Pendências
 
-- Publicar em produção os botões corrigidos, os tipos Pix, botões e lista do testador (aguarda aprovação).
 - Recusar botão junto com lista na API, com mensagem de erro.
 - Testar botões e lista no Android.
 - Confirmar o som ao vivo nos dois sentidos da ligação.
