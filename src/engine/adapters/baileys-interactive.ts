@@ -167,9 +167,9 @@ export function buildInteractiveRelay(input: InteractiveInput): InteractiveRelay
         },
       }
     : {
-        body: { text: input.text },
-        nativeFlowMessage: { buttons, messageParamsJson: '' },
-        ...(input.title ? { header: { title: input.title, subtitle: '', hasMediaAttachment: false } } : {}),
+        // Sem cabeçalho de texto: há relato de o iPhone esconder a mensagem. O título vai em negrito no corpo.
+        body: { text: input.title ? `*${input.title}*\n\n${input.text}` : input.text },
+        nativeFlowMessage: { buttons, messageParamsJson: '', messageVersion: 1 },
         ...(input.footer ? { footer: { text: input.footer } } : {}),
       };
 
