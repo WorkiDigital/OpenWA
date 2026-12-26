@@ -74,8 +74,8 @@ Usa a biblioteca `baileys-voip` 0.1.3 na própria conexão da sessão. Ligada pe
   áudio (saída só em Chrome/Edge), desligar o microfone e tom de chamando. Sem marcar a opção, toca
   uma melodia.
 - Limites: 60 s tocando e 3 min de conversa. A gravação fica só em memória: vale a da última ligação.
-- Em 26/12 o servidor recebeu 179 s de voz numa ligação atendida. Falta confirmar se quem atende ouve
-  bem o microfone do computador, o atraso, o eco e o tom de chamando.
+- Em 26/12 o servidor recebeu 179 s de voz numa ligação atendida. Na produção, quem atendeu ouviu o
+  microfone do computador (confirmado pelo dono). Atraso, eco e tom de chamando não foram avaliados.
 
 ## Pendências
 
@@ -83,6 +83,6 @@ Usa a biblioteca `baileys-voip` 0.1.3 na própria conexão da sessão. Ligada pe
   risco de bloqueio do número.
 - Recusar botão junto com lista na API, com mensagem de erro.
 - Testar botões e lista no Android.
-- Confirmar o som ao vivo nos dois sentidos da ligação.
+- Avaliar atraso, eco e tom de chamando na ligação.
 - Venda de acesso à plataforma (multiempresa): em espera. O desenho está em
   [28 - Multi-tenancy](28-multitenancy.md), ainda não implementado.
