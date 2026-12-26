@@ -174,6 +174,7 @@ describe('role of every message and session route', () => {
     getChats: OPEN,
     markChatRead: ApiKeyRole.OPERATOR,
     subscribeToPresence: ApiKeyRole.OPERATOR,
+    syncZernioHistory: ApiKeyRole.OPERATOR,
     setOnlinePresence: ApiKeyRole.OPERATOR,
     getPresence: ApiKeyRole.VIEWER,
     markChatUnread: ApiKeyRole.OPERATOR,

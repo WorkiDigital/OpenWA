@@ -15,7 +15,7 @@ e `X-OpenWA-*`), para não quebrar integrações.
 | Lista (formato clássico)                                                                          | produção e teste | confirmada no iPhone                                                     |
 | Botões, lista e Pix no Testador de mensagens                                                      | produção e teste | tela ainda não conferida por uso                                         |
 | Nome, logo provisório e favicon Zappro                                                            | produção e teste | publicado                                                                |
-| Ligação de voz com som ao vivo e gravação                                                         | só teste         | experimental                                                             |
+| Ligação de voz com som ao vivo e gravação                                                         | produção e teste | experimental                                                             |
 | Cartão Pix (`send-pix`)                                                                           | produção e teste | confirmado no celular (recurso não oficial)                              |
 
 - Produção: branch `main`, serviço `openwa` no EasyPanel.
@@ -58,7 +58,8 @@ respondem 501). Detalhes em [06 - API Specification](06-api-specification.md) e 
 ## Ligação de voz (experimental)
 
 Usa a biblioteca `baileys-voip` 0.1.3 na própria conexão da sessão. Ligada pela variável
-`CALLS_TEST_ENABLED=true`.
+`CALLS_TEST_ENABLED=true`, já definida no `Dockerfile`. Para desligar, defina
+`CALLS_TEST_ENABLED=false` nas variáveis do serviço.
 
 | Rota (`/api/sessions/{sessionId}/test-call`)           | Função                                         |
 | ------------------------------------------------------ | ---------------------------------------------- |
@@ -78,6 +79,8 @@ Usa a biblioteca `baileys-voip` 0.1.3 na própria conexão da sessão. Ligada pe
 
 ## Pendências
 
+- A ligação foi para produção em 26/12 ainda como experimental. Usa a conexão não oficial e há
+  risco de bloqueio do número.
 - Recusar botão junto com lista na API, com mensagem de erro.
 - Testar botões e lista no Android.
 - Confirmar o som ao vivo nos dois sentidos da ligação.

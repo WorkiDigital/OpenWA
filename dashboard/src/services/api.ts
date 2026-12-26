@@ -2181,3 +2181,38 @@ export const statsApi = {
   getOverview: () => request<OverviewStats>('/stats/overview'),
   getMessages: (period: StatsPeriod) => request<MessageStats>(`/stats/messages?period=${enc(period)}`),
 };
+
+// ── Test call (experimental) ──────────────────────────────────────────
+export interface TestCallState {
+  id: string;
+  number: string;
+  status: 'offering' | 'ringing' | 'connecting' | 'active' | 'ended';
+  answeredAt: string | null;
+  endReason: string | null;
+  error: string | null;
+  heardSeconds: number;
+  heardPeak: number;
+  hasRecording: boolean;
+}
+
+interface TestCallResponse {
+  enabled: boolean;
+  call: TestCallState | null;
+}
+
+export const testCallApi = {
+  status: (sessionId: string) => request<TestCallResponse>(`/sessions/${enc(sessionId)}/test-call`),
+  start: (sessionId: string, number: string) =>
+    request<TestCallResponse>(`/sessions/${enc(sessionId)}/test-call`, {
+      method: 'POST',
+      body: JSON.stringify({ number }),
+    }),
+  hangup: (sessionId: string) =>
+    request<TestCallResponse>(`/sessions/${enc(sessionId)}/test-call/hangup`, { method: 'POST' }),
+  audio: (sessionId: string, mic: string, cursor: number) =>
+    request<{ audio: string; cursor: number }>(`/sessions/${enc(sessionId)}/test-call/audio`, {
+      method: 'POST',
+      body: JSON.stringify({ mic, cursor }),
+    }),
+  recording: (sessionId: string) => requestBlob(`/sessions/${enc(sessionId)}/test-call/recording`),
+};
