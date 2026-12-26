@@ -18,6 +18,15 @@ A intenção é vendê-lo como plataforma.
 
 Detalhes, limitações e pendências: [docs/34-zappro-mudancas.md](docs/34-zappro-mudancas.md).
 
+## Onde fica cada coisa
+
+| Parte | Pasta |
+| --- | --- |
+| API | `src/modules/` |
+| Motor WhatsApp (botões, lista, Pix) | `src/engine/adapters/` |
+| Painel | `dashboard/src/` |
+| Documentação | `docs/` |
+
 ## Avisos
 
 Botões, lista, Pix e ligação usam recursos não oficiais do WhatsApp: podem parar de funcionar e há

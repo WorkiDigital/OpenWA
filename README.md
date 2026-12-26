@@ -1,4 +1,21 @@
-> **Zappro** — fork da Worki Digital. Veja [PROJECT.md](PROJECT.md), [CLAUDE.md](CLAUDE.md) e [o que mudou no fork](docs/34-zappro-mudancas.md). Abaixo, o README original do OpenWA.
+# Zappro
+
+Gateway de WhatsApp da Worki Digital, com painel. É um fork do OpenWA (NestJS, React e motor Baileys).
+
+**Além do original:** lista, botões interativos, cartão Pix, painel reorganizado e ligação de voz
+(experimental). Parte disso está só no ambiente de teste.
+
+| Para saber | Leia |
+| --- | --- |
+| O que é, ambientes e estado atual | [PROJECT.md](PROJECT.md) |
+| O que mudou, limitações e pendências | [Mudanças do fork](docs/34-zappro-mudancas.md) |
+| Como alterar, testar e publicar | [CLAUDE.md](CLAUDE.md) |
+| Endpoints | [Especificação da API](docs/06-api-specification.md) |
+
+O restante deste arquivo é o README original do OpenWA (instalação, configuração e segurança), que
+continua valendo.
+
+---
 
 <p align="center">
   <img src="docs/logo/openwa_logo.webp" alt="OpenWA Logo" width="200"/>
