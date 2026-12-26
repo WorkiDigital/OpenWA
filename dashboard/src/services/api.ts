@@ -1719,6 +1719,12 @@ export const mediaApi = {
 export type PixKeyType = 'CPF' | 'CNPJ' | 'PHONE' | 'EMAIL' | 'EVP';
 
 export const messageApi = {
+  sendInteractive: (sessionId: string, body: object, idempotencyKey?: string) =>
+    request<MessageResponse>(`/sessions/${enc(sessionId)}/messages/send-interactive`, {
+      method: 'POST',
+      headers: idempotencyHeaders(idempotencyKey),
+      body: JSON.stringify(body),
+    }),
   sendPix: (
     sessionId: string,
     body: { chatId: string; pixKey: string; keyType: PixKeyType; merchantName: string },
