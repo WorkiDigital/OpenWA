@@ -1245,7 +1245,16 @@ export class BaileysMessaging {
     const full = b.generateWAMessageFromContent(jid, message as Parameters<typeof b.generateWAMessageFromContent>[1], {
       userJid: sock.user?.id ?? '',
     });
-    await sock.relayMessage(jid, full.message!, { messageId: full.key.id!, additionalNodes });
+    // Em conversa individual os botões native flow levam também o nó `bot`: sem ele há relatos de aparecerem
+    // no WhatsApp Web e não no celular. Lista clássica e cartão Pix têm nós próprios e ficam como estão.
+    const nativeFlow = additionalNodes.some(
+      n => Array.isArray(n.content) && n.content.some(c => (c as { tag?: string }).tag === 'interactive'),
+    );
+    const nodes =
+      nativeFlow && !jid.endsWith('@g.us')
+        ? [...additionalNodes, { tag: 'bot', attrs: { biz_bot: '1' } }]
+        : additionalNodes;
+    await sock.relayMessage(jid, full.message!, { messageId: full.key.id!, additionalNodes: nodes });
     return full;
   }
 
