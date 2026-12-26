@@ -1,9 +1,11 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, StreamableFile } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
+import { SkipThrottle } from '@nestjs/throttler';
 import { Capability, RequireRole } from '../../auth/decorators/auth.decorators';
 import { ApiKeyCapability } from '../../auth/api-key-permissions';
 import { ApiKeyRole } from '../../auth/entities/api-key.entity';
 import { StartTestCallDto } from './start-test-call.dto';
+import { TestCallAudioDto } from './test-call-audio.dto';
 import { TestCallService, TestCallState } from './test-call.service';
 
 export interface TestCallStatusResponse {
@@ -38,6 +40,17 @@ export class TestCallController {
   @HttpCode(HttpStatus.OK)
   async hangup(@Param('sessionId') sessionId: string): Promise<TestCallStatusResponse> {
     return { enabled: this.testCalls.enabled, call: await this.testCalls.hangup(sessionId) };
+  }
+
+  /** Called several times a second during a call, so it is outside the request rate limit. */
+  @Capability(ApiKeyCapability.CALLS_MANAGE)
+  @Post('audio')
+  @SkipThrottle({ short: true, medium: true, long: true })
+  @RequireRole(ApiKeyRole.OPERATOR)
+  @HttpCode(HttpStatus.OK)
+  audio(@Param('sessionId') sessionId: string, @Body() dto: TestCallAudioDto): { audio: string; cursor: number } {
+    const answer = this.testCalls.audio(sessionId, Buffer.from(dto.mic ?? '', 'base64'), dto.cursor);
+    return { audio: answer.audio.toString('base64'), cursor: answer.cursor };
   }
 
   @Capability(ApiKeyCapability.CALLS_MANAGE)

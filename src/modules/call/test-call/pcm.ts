@@ -1,5 +1,7 @@
 /** The call engine's audio format: signed 16-bit little-endian, mono, 16 kHz. */
 export const PCM_SAMPLE_RATE = 16_000;
+/** Samples in one 60 ms engine frame. */
+export const FRAME_SAMPLES_16K = 960;
 
 /** Notes of the test melody in Hz; 0 is a rest. One phrase takes 2 s, then 2 s of silence to talk in. */
 const MELODY = [523, 659, 784, 1047, 0, 0, 0, 0];

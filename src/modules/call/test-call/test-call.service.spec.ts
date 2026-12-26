@@ -42,8 +42,6 @@ function setup(numberId: string | null = '558587814203@c.us') {
   jest.spyOn(service as never, 'loadLibrary').mockResolvedValue({
     createCallManager: jest.fn(() => manager),
     createAudioPlayer: jest.fn(() => player),
-    createAudioResource: jest.fn(() => ({})),
-    StreamType: { Raw: 'raw' },
   } as never);
   return { service, call, manager, player, engine, engines };
 }
@@ -88,6 +86,24 @@ describe('TestCallService', () => {
     expect(service.status('s1')).toMatchObject({ status: 'ended', endReason: 'peer: terminate', hasRecording: true });
     expect(service.recording('s1').length).toBe(44 + 32_000);
     expect(manager.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends the microphone into the call and returns what the other side said', async () => {
+    const { service, call, player } = setup();
+    await service.start('s1', '5585987814203');
+    call.move('active');
+    const outbound = (player.play.mock.calls[0] as [{ read(): Int16Array }])[0];
+    // Until the browser sends audio, the melody plays.
+    expect(outbound.read().some(sample => sample !== 0)).toBe(true);
+    service.audio('s1', Buffer.alloc(1920, 1), 0);
+    expect(outbound.read()[0]).toBe(257);
+    expect(outbound.read()[0]).toBe(0);
+    call.audio.write(Buffer.alloc(3200, 2));
+    await tick();
+    const first = service.audio('s1', Buffer.alloc(0), 0);
+    expect(first).toMatchObject({ cursor: 3200 });
+    expect(first.audio.length).toBe(3200);
+    expect(service.audio('s1', Buffer.alloc(0), first.cursor).audio.length).toBe(0);
   });
 
   it('answers 400 for a number that is not on WhatsApp', async () => {

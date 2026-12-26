@@ -1,23 +1,22 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException, OnModuleDestroy } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { Readable } from 'node:stream';
 import type { Call, CallManager } from 'baileys-voip';
 import { createLogger } from '../../../common/services/logger.service';
 import { EngineRegistry } from '../../../engine/engine-registry.service';
 import { userPart } from '../../../engine/identity/wa-id';
-import { PCM_SAMPLE_RATE, pcmPeak, testMelody, wavFile } from './pcm';
+import { PCM_SAMPLE_RATE, pcmPeak, wavFile } from './pcm';
+import { LiveAudio } from './live-audio';
 
 /** How long the other phone may ring before the test hangs up. */
 export const RING_TIMEOUT_MS = 60_000;
 /** How long an answered test lasts at most. */
-export const TALK_LIMIT_MS = 45_000;
+export const TALK_LIMIT_MS = 180_000;
+/** The most of the other side's audio one answer carries (0.6 s), so playback never falls far behind. */
+const MAX_AUDIO_BACKLOG_BYTES = 19_200;
 /** How long the engine may take to confirm a hang-up before the test is closed without it. */
 const HANGUP_GRACE_MS = 5_000;
 
-type VoipLibrary = Pick<
-  typeof import('baileys-voip'),
-  'createCallManager' | 'createAudioPlayer' | 'createAudioResource' | 'StreamType'
->;
+type VoipLibrary = Pick<typeof import('baileys-voip'), 'createCallManager' | 'createAudioPlayer'>;
 
 /** The one engine that can place a call: the Baileys adapter, through the socket it already holds. */
 interface VoiceCapableEngine {
@@ -50,6 +49,7 @@ interface RunningTest {
   timer?: NodeJS.Timeout;
   recording?: Buffer;
   release?: () => void;
+  outbound?: LiveAudio;
 }
 
 /**
@@ -157,6 +157,27 @@ export class TestCallService implements OnModuleDestroy {
     return test.state;
   }
 
+  /**
+   * One round of the live conversation: takes the browser's microphone audio and answers with what the
+   * other side said since `cursor` (a byte count).
+   */
+  audio(sessionId: string, mic: Buffer, cursor: number): { audio: Buffer; cursor: number } {
+    const test = this.last;
+    if (!test || test.state.sessionId !== sessionId) throw new NotFoundException('There is no test call');
+    if (this.ended(test)) return { audio: Buffer.alloc(0), cursor };
+    test.outbound?.push(mic);
+    let skip = Math.max(cursor, test.bytes - MAX_AUDIO_BACKLOG_BYTES);
+    skip -= skip % 2;
+    const parts: Buffer[] = [];
+    let at = test.bytes;
+    for (let i = test.chunks.length - 1; i >= 0 && at > skip; i--) {
+      const chunk = test.chunks[i];
+      at -= chunk.length;
+      parts.unshift(at < skip ? chunk.subarray(skip - at) : chunk);
+    }
+    return { audio: Buffer.concat(parts), cursor: test.bytes };
+  }
+
   async onModuleDestroy(): Promise<void> {
     if (this.last) await this.stop(this.last, 'shutdown');
   }
@@ -203,9 +224,9 @@ export class TestCallService implements OnModuleDestroy {
         const player = library.createAudioPlayer();
         player.on('error', (error: unknown) => this.fail(test, error));
         call.subscribe(player);
-        // Longer than the talk limit, so the outbound audio never runs dry before the hang-up.
-        const melody = Readable.from([testMelody(TALK_LIMIT_MS / 1000 + 10)], { objectMode: false });
-        player.play(library.createAudioResource(melody, { inputType: library.StreamType.Raw }));
+        test.outbound = new LiveAudio();
+        // The player only needs read/ended/readable/destroy from a resource.
+        player.play(test.outbound as unknown as Parameters<typeof player.play>[0]);
         call.once('ended', () => player.stop());
       }
       state.status = status as TestCallState['status'];

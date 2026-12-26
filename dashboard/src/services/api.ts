@@ -2209,5 +2209,10 @@ export const testCallApi = {
     }),
   hangup: (sessionId: string) =>
     request<TestCallResponse>(`/sessions/${enc(sessionId)}/test-call/hangup`, { method: 'POST' }),
+  audio: (sessionId: string, mic: string, cursor: number) =>
+    request<{ audio: string; cursor: number }>(`/sessions/${enc(sessionId)}/test-call/audio`, {
+      method: 'POST',
+      body: JSON.stringify({ mic, cursor }),
+    }),
   recording: (sessionId: string) => requestBlob(`/sessions/${enc(sessionId)}/test-call/recording`),
 };
