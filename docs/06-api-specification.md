@@ -2499,7 +2499,7 @@ Send a native WhatsApp poll.
 
 #### POST /api/sessions/:sessionId/messages/send-pix
 
-**Experimental (branch de teste).** Cartão Pix nativo, somente motor Baileys. Não cria cobrança nem confirma pagamento.
+**Experimental.** Cartão Pix nativo, somente motor Baileys. Não cria cobrança nem confirma pagamento.
 
 | Campo | Obrigatório | Descrição |
 | --- | --- | --- |
