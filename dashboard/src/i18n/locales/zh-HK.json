@@ -1062,6 +1062,12 @@
     "forwardUsesFirstGroup": "轉寄只會使用第一個選取的群組，作為轉寄來源對話。",
     "phoneHint": "使用不含空格的國際格式",
     "messageType": "訊息類型",
+    "pixKeyType": "金鑰類型",
+    "pixKey": "Pix 金鑰",
+    "pixMerchantName": "卡片上的名稱",
+    "pixKeyPhone": "電話號碼",
+    "pixKeyRandom": "隨機金鑰",
+    "pixHint": "顯示附有複製按鈕的金鑰。不會建立收款，亦不會確認付款。",
     "types": {
       "text": "文字",
       "image": "圖片",
@@ -1071,6 +1077,7 @@
       "location": "位置",
       "contact": "聯絡人",
       "sticker": "貼圖",
+      "pix": "Pix",
       "poll": "投票",
       "forward": "轉發",
       "bulk": "批量"

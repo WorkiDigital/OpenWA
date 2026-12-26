@@ -1068,6 +1068,12 @@
     "forwardUsesFirstGroup": "L'inoltro usa solo il primo gruppo selezionato, come chat di origine.",
     "phoneHint": "Usa il formato internazionale senza spazi",
     "messageType": "Tipo di Messaggio",
+    "pixKeyType": "Tipo di chiave",
+    "pixKey": "Chiave Pix",
+    "pixMerchantName": "Nome sulla scheda",
+    "pixKeyPhone": "Telefono",
+    "pixKeyRandom": "Chiave casuale",
+    "pixHint": "Mostra la chiave con un pulsante per copiarla. Non crea un addebito e non conferma il pagamento.",
     "types": {
       "text": "Testo",
       "image": "Immagine",
@@ -1077,6 +1083,7 @@
       "location": "Posizione",
       "contact": "Contatto",
       "sticker": "Sticker",
+      "pix": "Pix",
       "poll": "Sondaggio",
       "forward": "Inoltra",
       "bulk": "Multiplo"

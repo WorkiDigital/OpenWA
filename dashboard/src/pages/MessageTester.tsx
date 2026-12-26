@@ -8,6 +8,7 @@ import {
   type MessageResponse,
   type BatchStatus,
   type BatchStatusResponse,
+  type PixKeyType,
 } from '../services/api';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useDeniedPermissions, useRole } from '../hooks/useRole';
@@ -73,6 +74,7 @@ const messageTypes = [
   'contact',
   'sticker',
   'poll',
+  'pix',
   'forward',
   'bulk',
 ] as const;
@@ -89,6 +91,8 @@ const CONTACT_NAME_MAX_LENGTH = 255;
 const CONTACT_NUMBER_MAX_LENGTH = 30;
 const POLL_NAME_MAX_LENGTH = 255;
 const POLL_OPTION_MAX_LENGTH = 100;
+const PIX_KEY_MAX_LENGTH = 140;
+const PIX_MERCHANT_MAX_LENGTH = 25;
 
 // Hint the native file picker at the right category (documents accept anything).
 const mediaAccept: Record<(typeof messageTypes)[number], string> = {
@@ -101,6 +105,7 @@ const mediaAccept: Record<(typeof messageTypes)[number], string> = {
   contact: '*/*',
   sticker: 'image/*',
   poll: '*/*',
+  pix: '*/*',
   forward: '*/*',
   bulk: '*/*',
 };
@@ -117,6 +122,7 @@ const fallbackMime: Record<(typeof messageTypes)[number], string> = {
   contact: 'application/octet-stream',
   sticker: 'image/webp',
   poll: 'application/octet-stream',
+  pix: 'application/octet-stream',
   forward: 'application/octet-stream',
   bulk: 'application/octet-stream',
 };
@@ -193,6 +199,9 @@ export function MessageTester() {
   // WhatsApp caps polls at 2..12 options; rows are trimmed and empty ones dropped at send time.
   const [pollOptions, setPollOptions] = useState<string[]>(['', '']);
   const [allowMultipleAnswers, setAllowMultipleAnswers] = useState(false);
+  const [pixKey, setPixKey] = useState('');
+  const [pixKeyType, setPixKeyType] = useState<PixKeyType>('CNPJ');
+  const [pixMerchantName, setPixMerchantName] = useState('');
   const [forwardFrom, setForwardFrom] = useState('');
   const [forwardTo, setForwardTo] = useState('');
   const [forwardMessageId, setForwardMessageId] = useState('');
@@ -273,6 +282,9 @@ export function MessageTester() {
         pollQuestion,
         pollOptions,
         allowMultipleAnswers,
+        pixKey,
+        pixKeyType,
+        pixMerchantName,
         forwardFrom,
         forwardTo,
         forwardMessageId,
@@ -293,6 +305,9 @@ export function MessageTester() {
       pollQuestion,
       pollOptions,
       allowMultipleAnswers,
+      pixKey,
+      pixKeyType,
+      pixMerchantName,
       forwardFrom,
       forwardTo,
       forwardMessageId,
@@ -505,6 +520,12 @@ export function MessageTester() {
       captionLength(pollQuestion.trim()) <= POLL_NAME_MAX_LENGTH &&
       pollOptionsFilled.length >= 2 &&
       pollOptionsFilled.every(option => captionLength(option) <= POLL_OPTION_MAX_LENGTH);
+  } else if (messageType === 'pix') {
+    formValid =
+      pixKey.trim().length > 0 &&
+      captionLength(pixKey.trim()) <= PIX_KEY_MAX_LENGTH &&
+      pixMerchantName.trim().length > 0 &&
+      captionLength(pixMerchantName.trim()) <= PIX_MERCHANT_MAX_LENGTH;
   } else if (messageType === 'forward') {
     formValid = namesRecipient(forwardTo) && forwardMessageId.trim().length > 0;
   } else if (messageType === 'bulk') {
@@ -728,6 +749,12 @@ export function MessageTester() {
         switch (messageType) {
           case 'text':
             return messageApi.sendText(session, target, content, idempotencyKey);
+          case 'pix':
+            return messageApi.sendPix(
+              session,
+              { chatId: target, pixKey: pixKey.trim(), keyType: pixKeyType, merchantName: pixMerchantName.trim() },
+              idempotencyKey,
+            );
           case 'image':
           case 'video':
           case 'audio':
@@ -1306,6 +1333,47 @@ export function MessageTester() {
                     />
                     {t('messageTester.allowMultipleAnswers')}
                   </label>
+                </div>
+              </>
+            )}
+
+            {messageType === 'pix' && (
+              <>
+                <div className="form-group">
+                  <label htmlFor="mt-pix-type">{t('messageTester.pixKeyType')}</label>
+                  <select
+                    id="mt-pix-type"
+                    value={pixKeyType}
+                    onChange={e => setPixKeyType(e.target.value as PixKeyType)}
+                  >
+                    <option value="CNPJ">CNPJ</option>
+                    <option value="CPF">CPF</option>
+                    <option value="PHONE">{t('messageTester.pixKeyPhone')}</option>
+                    <option value="EMAIL">Email</option>
+                    <option value="EVP">{t('messageTester.pixKeyRandom')}</option>
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label htmlFor="mt-pix-key">{t('messageTester.pixKey')}</label>
+                  <input
+                    id="mt-pix-key"
+                    type="text"
+                    dir="ltr"
+                    value={pixKey}
+                    onChange={e => setPixKey(e.target.value)}
+                  />
+                  {tooLongHint(pixKey.trim(), PIX_KEY_MAX_LENGTH)}
+                </div>
+                <div className="form-group">
+                  <label htmlFor="mt-pix-name">{t('messageTester.pixMerchantName')}</label>
+                  <input
+                    id="mt-pix-name"
+                    type="text"
+                    value={pixMerchantName}
+                    onChange={e => setPixMerchantName(e.target.value)}
+                  />
+                  {tooLongHint(pixMerchantName.trim(), PIX_MERCHANT_MAX_LENGTH)}
+                  <span className="hint">{t('messageTester.pixHint')}</span>
                 </div>
               </>
             )}

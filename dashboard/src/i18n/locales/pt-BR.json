@@ -1018,6 +1018,12 @@
     "forwardUsesFirstGroup": "Encaminhar usa só o primeiro grupo selecionado, como conversa de origem.",
     "phoneHint": "Use formato internacional sem espaços",
     "messageType": "Tipo de mensagem",
+    "pixKeyType": "Tipo de chave",
+    "pixKey": "Chave Pix",
+    "pixMerchantName": "Nome no cartão",
+    "pixKeyPhone": "Telefone",
+    "pixKeyRandom": "Chave aleatória",
+    "pixHint": "Mostra a chave com botão de copiar. Não cria cobrança nem confirma pagamento.",
     "types": {
       "text": "Texto",
       "image": "Imagem",
@@ -1027,6 +1033,7 @@
       "location": "Localização",
       "contact": "Contato",
       "sticker": "Figurinha",
+      "pix": "Pix",
       "poll": "Enquete",
       "forward": "Encaminhar",
       "bulk": "Em massa"

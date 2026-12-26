@@ -1062,6 +1062,12 @@
     "forwardUsesFirstGroup": "转发只使用第一个选中的群组，作为转发来源聊天。",
     "phoneHint": "使用无空格的国际格式",
     "messageType": "消息类型",
+    "pixKeyType": "密钥类型",
+    "pixKey": "Pix 密钥",
+    "pixMerchantName": "卡片上的名称",
+    "pixKeyPhone": "电话号码",
+    "pixKeyRandom": "随机密钥",
+    "pixHint": "显示带复制按钮的密钥。不会创建收款，也不会确认付款。",
     "types": {
       "text": "文本",
       "image": "图片",
@@ -1071,6 +1077,7 @@
       "location": "位置",
       "contact": "联系人",
       "sticker": "贴纸",
+      "pix": "Pix",
       "poll": "投票",
       "forward": "转发",
       "bulk": "批量"

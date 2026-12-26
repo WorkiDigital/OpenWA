@@ -1062,6 +1062,12 @@
     "forwardUsesFirstGroup": "Forward uses only the first selected group, as the chat to forward from.",
     "phoneHint": "Use international format without spaces",
     "messageType": "Message Type",
+    "pixKeyType": "Key type",
+    "pixKey": "Pix key",
+    "pixMerchantName": "Name on the card",
+    "pixKeyPhone": "Phone",
+    "pixKeyRandom": "Random key",
+    "pixHint": "Shows the key with a copy button. It does not create a charge or confirm payment.",
     "types": {
       "text": "Text",
       "image": "Image",
@@ -1071,6 +1077,7 @@
       "location": "Location",
       "contact": "Contact",
       "sticker": "Sticker",
+      "pix": "Pix",
       "poll": "Poll",
       "forward": "Forward",
       "bulk": "Bulk"

@@ -1075,6 +1075,12 @@
     "forwardUsesFirstGroup": "העברה משתמשת רק בקבוצה הראשונה שנבחרה, כצ'אט שממנו מעבירים.",
     "phoneHint": "יש להשתמש בפורמט בינלאומי ללא רווחים",
     "messageType": "סוג הודעה",
+    "pixKeyType": "סוג מפתח",
+    "pixKey": "מפתח Pix",
+    "pixMerchantName": "השם בכרטיס",
+    "pixKeyPhone": "טלפון",
+    "pixKeyRandom": "מפתח אקראי",
+    "pixHint": "מציג את המפתח עם כפתור העתקה. לא יוצר חיוב ולא מאשר תשלום.",
     "types": {
       "text": "טקסט",
       "image": "תמונה",
@@ -1084,6 +1090,7 @@
       "location": "מיקום",
       "contact": "איש קשר",
       "sticker": "מדבקה",
+      "pix": "Pix",
       "poll": "סקר",
       "forward": "העברה",
       "bulk": "מרובה"

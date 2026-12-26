@@ -1716,7 +1716,19 @@ export const mediaApi = {
     }),
 };
 
+export type PixKeyType = 'CPF' | 'CNPJ' | 'PHONE' | 'EMAIL' | 'EVP';
+
 export const messageApi = {
+  sendPix: (
+    sessionId: string,
+    body: { chatId: string; pixKey: string; keyType: PixKeyType; merchantName: string },
+    idempotencyKey?: string,
+  ) =>
+    request<MessageResponse>(`/sessions/${enc(sessionId)}/messages/send-pix`, {
+      method: 'POST',
+      headers: idempotencyHeaders(idempotencyKey),
+      body: JSON.stringify(body),
+    }),
   sendText: (sessionId: string, chatId: string, text: string, idempotencyKey?: string) =>
     request<MessageResponse>(`/sessions/${enc(sessionId)}/messages/send-text`, {
       method: 'POST',
@@ -2181,15 +2193,6 @@ interface TestCallResponse {
   enabled: boolean;
   call: TestCallState | null;
 }
-
-export const testPixApi = {
-  // Chave fictícia: só para ver o cartão no celular.
-  send: (sessionId: string, chatId: string) =>
-    request<MessageResponse>(`/sessions/${enc(sessionId)}/messages/send-pix`, {
-      method: 'POST',
-      body: JSON.stringify({ chatId, pixKey: 'teste@exemplo.com', keyType: 'EMAIL', merchantName: 'Teste Zappro' }),
-    }),
-};
 
 export const testCallApi = {
   status: (sessionId: string) => request<TestCallResponse>(`/sessions/${enc(sessionId)}/test-call`),

@@ -1062,6 +1062,12 @@
     "forwardUsesFirstGroup": "Jenis Teruskan hanya menggunakan grup pertama yang dipilih sebagai obrolan asal.",
     "phoneHint": "Gunakan format internasional tanpa spasi",
     "messageType": "Tipe Pesan",
+    "pixKeyType": "Jenis kunci",
+    "pixKey": "Kunci Pix",
+    "pixMerchantName": "Nama pada kartu",
+    "pixKeyPhone": "Telepon",
+    "pixKeyRandom": "Kunci acak",
+    "pixHint": "Menampilkan kunci dengan tombol salin. Tidak membuat tagihan atau mengonfirmasi pembayaran.",
     "types": {
       "text": "Teks",
       "image": "Gambar",
@@ -1071,6 +1077,7 @@
       "location": "Lokasi",
       "contact": "Kontak",
       "sticker": "Stiker",
+      "pix": "Pix",
       "poll": "Jajak pendapat",
       "forward": "Teruskan",
       "bulk": "Massal"

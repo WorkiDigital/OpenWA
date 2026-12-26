@@ -1062,6 +1062,12 @@
     "forwardUsesFirstGroup": "전달은 선택한 첫 번째 그룹만 원본 채팅으로 사용합니다.",
     "phoneHint": "공백 없이 국제 형식으로 입력하세요",
     "messageType": "메시지 유형",
+    "pixKeyType": "키 유형",
+    "pixKey": "Pix 키",
+    "pixMerchantName": "카드에 표시할 이름",
+    "pixKeyPhone": "전화번호",
+    "pixKeyRandom": "무작위 키",
+    "pixHint": "복사 버튼과 함께 키를 표시합니다. 결제를 청구하거나 확인하지 않습니다.",
     "types": {
       "text": "텍스트",
       "image": "이미지",
@@ -1071,6 +1077,7 @@
       "location": "위치",
       "contact": "연락처",
       "sticker": "스티커",
+      "pix": "Pix",
       "poll": "투표",
       "forward": "전달",
       "bulk": "대량"

@@ -1018,6 +1018,12 @@
     "forwardUsesFirstGroup": "Reenviar usa solo el primer grupo seleccionado, como chat de origen.",
     "phoneHint": "Usa formato internacional sin espacios",
     "messageType": "Tipo de mensaje",
+    "pixKeyType": "Tipo de clave",
+    "pixKey": "Clave Pix",
+    "pixMerchantName": "Nombre en la tarjeta",
+    "pixKeyPhone": "Teléfono",
+    "pixKeyRandom": "Clave aleatoria",
+    "pixHint": "Muestra la clave con un botón para copiar. No crea un cobro ni confirma el pago.",
     "types": {
       "text": "Texto",
       "image": "Imagen",
@@ -1027,6 +1033,7 @@
       "location": "Ubicación",
       "contact": "Contacto",
       "sticker": "Sticker",
+      "pix": "Pix",
       "poll": "Encuesta",
       "forward": "Reenviar",
       "bulk": "Masivo"
