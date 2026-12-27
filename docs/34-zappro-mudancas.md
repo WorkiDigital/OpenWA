@@ -97,6 +97,9 @@ Usa a biblioteca `baileys-voip` 0.1.3 na própria conexão da sessão. Ligada pe
 
 - Página pública do painel, em português e inglês (`?lang=en`), para quem integra a API: guias e a
   lista das rotas. Não pede login, não chama a API e não mostra dados da instalação.
+- Formato de site de documentação: abas Guias (`/docs/<guia>`) e Referência da API
+  (`/docs/api/<grupo>`), menu lateral agrupado, busca (Ctrl K), botão de copiar nos exemplos,
+  "Nesta página" e anterior/próximo.
 - O link "Ver documentação" da tela de login abre essa página.
 - Guias: `dashboard/src/docs/guides.ts`. Lista de rotas: gerada do `openapi.json` com
   `node scripts/generate-docs-reference.mjs`; descrições em português em

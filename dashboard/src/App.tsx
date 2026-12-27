@@ -306,7 +306,7 @@ function AppContent() {
 
 function App() {
   if (window.location.pathname === '/connect-whatsapp') return <SharedPairing />;
-  if (/^\/docs\/?$/.test(window.location.pathname)) {
+  if (/^\/docs(\/.*)?$/.test(window.location.pathname)) {
     return (
       <Suspense fallback={null}>
         <ApiDocs />

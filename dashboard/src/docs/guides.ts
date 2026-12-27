@@ -4,6 +4,7 @@ export type Lang = 'pt' | 'en';
 type Text = Record<Lang, string>;
 
 export type Block =
+  | { kind: 'h'; text: Text }
   | { kind: 'p'; text: Text }
   | { kind: 'note'; text: Text }
   | { kind: 'code'; code: string }
@@ -11,11 +12,14 @@ export type Block =
 
 export interface Guide {
   id: string;
+  group: Text;
   title: Text;
+  lead: Text;
   blocks: Block[];
 }
 
 const p = (pt: string, en: string): Block => ({ kind: 'p', text: { pt, en } });
+const h = (pt: string, en: string): Block => ({ kind: 'h', text: { pt, en } });
 const note = (pt: string, en: string): Block => ({ kind: 'note', text: { pt, en } });
 const code = (value: string): Block => ({ kind: 'code', code: value });
 
@@ -23,17 +27,21 @@ const code = (value: string): Block => ({ kind: 'code', code: value });
 export const GUIDES: Guide[] = [
   {
     id: 'inicio',
-    title: { pt: 'Primeiros passos', en: 'Getting started' },
+    group: { pt: 'Primeiros passos', en: 'Getting started' },
+    title: { pt: 'Visão geral', en: 'Overview' },
+    lead: { pt: 'Como chamar a API da Zappro.', en: 'How to call the Zappro API.' },
     blocks: [
       p(
         'A Zappro é um gateway de WhatsApp com API REST. Todas as rotas ficam em {base}/api e recebem e devolvem JSON.',
         'Zappro is a WhatsApp gateway with a REST API. Every route lives under {base}/api and speaks JSON.',
       ),
+      h('Autenticação', 'Authentication'),
       p(
         'Autentique cada chamada com a sua chave de API no cabeçalho X-API-Key. A chave é criada no painel, em Chaves API, e pode ser limitada a sessões específicas. Os papéis são viewer (leitura), operator (envio e operação) e admin.',
         'Authenticate every call with your API key in the X-API-Key header. Keys are created in the panel, under API Keys, and can be limited to specific sessions. Roles are viewer (read), operator (send and operate) and admin.',
       ),
       code('curl {base}/api/sessions \\\n  -H "X-API-Key: SUA_CHAVE"'),
+      h('ID da conversa', 'Chat id'),
       p(
         'Destinos usam o ID da conversa: número com país e DDD seguido de @c.us (pessoa) ou o ID terminado em @g.us (grupo).',
         'Targets use the chat id: country and area code plus number followed by @c.us (person), or an id ending in @g.us (group).',
@@ -47,7 +55,9 @@ export const GUIDES: Guide[] = [
   },
   {
     id: 'conectar',
+    group: { pt: 'Primeiros passos', en: 'Getting started' },
     title: { pt: 'Conectar um número', en: 'Connect a number' },
+    lead: { pt: 'Crie uma sessão e ligue um número a ela.', en: 'Create a session and link a number to it.' },
     blocks: [
       p(
         '1. Crie a sessão. 2. Inicie. 3. Leia o QR Code, ou peça o código de pareamento.',
@@ -64,11 +74,15 @@ export const GUIDES: Guide[] = [
   },
   {
     id: 'enviar',
+    group: { pt: 'Mensagens', en: 'Messages' },
     title: { pt: 'Enviar mensagens', en: 'Send messages' },
+    lead: { pt: 'Texto e mídia para pessoas e grupos.', en: 'Text and media to people and groups.' },
     blocks: [
+      h('Texto', 'Text'),
       code(
         'curl -X POST {base}/api/sessions/SESSAO/messages/send-text \\\n  -H "X-API-Key: SUA_CHAVE" -H "Content-Type: application/json" \\\n  -d \'{"chatId":"5585999999999@c.us","text":"Olá!"}\'',
       ),
+      h('Mídia', 'Media'),
       p(
         'Imagem, vídeo, áudio e documento aceitam url ou base64.',
         'Image, video, audio and document take url or base64.',
@@ -76,6 +90,7 @@ export const GUIDES: Guide[] = [
       code(
         'POST /api/sessions/SESSAO/messages/send-image\n{\n  "chatId": "5585999999999@c.us",\n  "url": "https://example.com/foto.jpg",\n  "caption": "Legenda"\n}',
       ),
+      h('Repetições', 'Retries'),
       p(
         'Para não duplicar um envio ao repetir a chamada, mande o cabeçalho Idempotency-Key com um valor único por mensagem.',
         'To avoid sending twice when you retry, pass an Idempotency-Key header with a unique value per message.',
@@ -84,12 +99,15 @@ export const GUIDES: Guide[] = [
   },
   {
     id: 'botoes',
+    group: { pt: 'Mensagens', en: 'Messages' },
     title: { pt: 'Botões e lista', en: 'Buttons and lists' },
+    lead: { pt: 'Mensagens com opções para a pessoa tocar.', en: 'Messages with options to tap.' },
     blocks: [
       note(
         'Recurso não oficial, só no motor Baileys (outros respondem 501). Validado no iPhone; no Android ainda não foi testado. Não envie botões e lista na mesma mensagem: ela não aparece no iPhone.',
         'Unofficial, Baileys engine only (others answer 501). Checked on iPhone; not yet tested on Android. Do not send buttons and a list in the same message: it does not show on iPhone.',
       ),
+      h('Tipos de botão', 'Button types'),
       {
         kind: 'table',
         head: { pt: ['Tipo', 'O que faz', 'Campos'], en: ['Type', 'What it does', 'Fields'] },
@@ -115,6 +133,7 @@ export const GUIDES: Guide[] = [
       code(
         'POST /api/sessions/SESSAO/messages/send-interactive\n{\n  "chatId": "5585999999999@c.us",\n  "text": "Como podemos ajudar?",\n  "buttons": [\n    { "type": "reply", "id": "vendas", "text": "Vendas" },\n    { "type": "url", "text": "Abrir site", "url": "https://example.com" }\n  ]\n}',
       ),
+      h('Lista', 'List'),
       p(
         'Lista: buttonText até 20, até 10 linhas no total; cada linha tem id, title (até 24) e description opcional (até 72).',
         'List: buttonText up to 20, up to 10 rows in total; each row has id, title (up to 24) and an optional description (up to 72).',
@@ -126,7 +145,9 @@ export const GUIDES: Guide[] = [
   },
   {
     id: 'pix',
+    group: { pt: 'Mensagens', en: 'Messages' },
     title: { pt: 'Cartão Pix', en: 'Pix card' },
+    lead: { pt: 'Envie sua chave Pix em um cartão.', en: 'Send your Pix key as a card.' },
     blocks: [
       note(
         'Recurso experimental e não oficial (Baileys). Mostra o cartão com a chave; não cria cobrança nem confirma pagamento.',
@@ -143,7 +164,9 @@ export const GUIDES: Guide[] = [
   },
   {
     id: 'ligacao',
+    group: { pt: 'Ligações', en: 'Calls' },
     title: { pt: 'Ligação de voz', en: 'Voice call' },
+    lead: { pt: 'Ligue para um número pela sessão.', en: 'Call a number from a session.' },
     blocks: [
       note(
         'Experimental, pela conexão não oficial: há risco de bloqueio do número. A ligação é real. Toca por até 60 s e a conversa dura até 3 min. Exige chave operator.',
@@ -183,19 +206,23 @@ export const GUIDES: Guide[] = [
   },
   {
     id: 'webhooks',
+    group: { pt: 'Integrações', en: 'Integrations' },
     title: { pt: 'Webhooks', en: 'Webhooks' },
+    lead: { pt: 'Receba os eventos no seu servidor.', en: 'Get events on your server.' },
     blocks: [
       p(
         'A Zappro avisa o seu servidor por POST quando algo acontece.',
         'Zappro notifies your server with a POST when something happens.',
       ),
+      h('Criar', 'Create'),
       code(
         'POST /api/sessions/SESSAO/webhooks\n{\n  "url": "https://seu-servidor.com/webhook",\n  "events": ["message.received", "session.status"],\n  "secret": "um-segredo-seu"\n}',
       ),
-      p('Corpo recebido:', 'Body you receive:'),
+      h('Conteúdo da entrega', 'Delivery body'),
       code(
         '{\n  "event": "message.received",\n  "timestamp": "...",\n  "sessionId": "...",\n  "idempotencyKey": "...",\n  "deliveryId": "...",\n  "data": { }\n}',
       ),
+      h('Assinatura', 'Signature'),
       p(
         'Com secret, cada entrega traz X-OpenWA-Signature: sha256=<hex>, o HMAC-SHA256 do corpo exato. Confira antes de confiar e use idempotencyKey para ignorar repetições.',
         'With a secret, each delivery carries X-OpenWA-Signature: sha256=<hex>, the HMAC-SHA256 of the exact body. Verify it before trusting, and use idempotencyKey to ignore repeats.',
@@ -203,7 +230,7 @@ export const GUIDES: Guide[] = [
       code(
         "const expected = 'sha256=' + crypto.createHmac('sha256', secret).update(rawBody).digest('hex');\nconst ok = signature.length === expected.length &&\n  crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected));",
       ),
-      p('Eventos:', 'Events:'),
+      h('Eventos', 'Events'),
       code(
         'message.received  message.sent  message.ack  message.receipt  message.failed\nmessage.revoked  message.reaction  message.edited  status.received\nsession.status  session.qr  session.authenticated  session.disconnected\nsession.reconnect_loop  session.restriction  presence.update  event.response\npoll.vote  chat.update  group.join  group.leave  group.update\ngroup.join_request  call.received  call.accepted  call.rejected  call.missed',
       ),
@@ -211,7 +238,9 @@ export const GUIDES: Guide[] = [
   },
   {
     id: 'mcp',
+    group: { pt: 'Integrações', en: 'Integrations' },
     title: { pt: 'MCP (agentes de IA)', en: 'MCP (AI agents)' },
+    lead: { pt: 'Deixe um agente de IA usar a Zappro.', en: 'Let an AI agent use Zappro.' },
     blocks: [
       p(
         'Quando o servidor tem MCP_ENABLED=true, agentes se conectam em {base}/mcp com o mesmo cabeçalho X-API-Key. Por padrão só há ferramentas de leitura; MCP_READONLY=false libera as de envio. A ligação pode ser controlada por TestCallStatus, TestCallStart e TestCallHangup.',
@@ -221,7 +250,9 @@ export const GUIDES: Guide[] = [
   },
   {
     id: 'erros',
+    group: { pt: 'Referência', en: 'Reference' },
     title: { pt: 'Erros', en: 'Errors' },
+    lead: { pt: 'O que cada código de resposta quer dizer.', en: 'What each response code means.' },
     blocks: [
       {
         kind: 'table',
