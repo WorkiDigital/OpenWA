@@ -467,7 +467,7 @@ curl -X POST http://localhost:2785/api/sessions/{sessionId}/webhooks \
 
 OpenWA can expose a **curated set of tools over the [Model Context Protocol](https://modelcontextprotocol.io)** so AI agents (Claude, Cursor, …) can drive WhatsApp. It is **off by default** and **additive** — every REST route keeps working unchanged.
 
-Set `MCP_ENABLED=true` to mount a stateless Streamable-HTTP transport at **`POST /mcp`** on the existing server (same port, no extra process). It mounts **27 read-only tools** by default — session, message, contact, group, webhook, label, automation-rule and template _reads_ — because the surface is read-only unless you opt out. Add `MCP_READONLY=false` to mount all **58 tools**, adding the write tier (send, reply, group and template operations). Either way it is a focused surface rather than the full API, so agents aren't overwhelmed.
+Set `MCP_ENABLED=true` to mount a stateless Streamable-HTTP transport at **`POST /mcp`** on the existing server (same port, no extra process). It mounts **28 read-only tools** by default — session, message, contact, group, webhook, label, automation-rule, template and test-call _reads_ — because the surface is read-only unless you opt out. Add `MCP_READONLY=false` to mount all **61 tools**, adding the write tier (send, reply, group, template and experimental test-call operations). Either way it is a focused surface rather than the full API, so agents aren't overwhelmed.
 
 ```bash
 MCP_ENABLED=true npm run start:prod   # or set MCP_ENABLED in your .env / compose

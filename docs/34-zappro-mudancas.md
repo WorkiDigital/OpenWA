@@ -76,6 +76,10 @@ Usa a biblioteca `baileys-voip` 0.1.3 na própria conexão da sessão. Ligada pe
 - Limites: 60 s tocando e 3 min de conversa. A gravação fica só em memória: vale a da última ligação.
 - Em 26/12 o servidor recebeu 179 s de voz numa ligação atendida. Na produção, quem atendeu ouviu o
   microfone do computador (confirmado pelo dono). Atraso, eco e tom de chamando não foram avaliados.
+- O MCP expõe `TestCallStatus`, `TestCallStart` e `TestCallHangup` para consultar, iniciar e encerrar
+  essa ligação de teste. Exigem chave OPERATOR com acesso à sessão; o início requer Baileys e
+  `CALLS_TEST_ENABLED=true`. Chaves limitadas a chats não podem usá-los. Áudio ao vivo e gravação
+  continuam na página de teste e na API REST.
 
 ## Pendências
 

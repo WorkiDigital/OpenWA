@@ -7,6 +7,6 @@ import { TestCallService } from './test-call/test-call.service';
 @Module({
   controllers: [CallController, TestCallController],
   providers: [CallService, TestCallService],
-  exports: [CallService],
+  exports: [CallService, TestCallService],
 })
 export class CallModule {}

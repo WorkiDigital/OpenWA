@@ -8,6 +8,7 @@ import type { LabelService } from '../../../modules/label/label.service';
 import type { AutomationRulesService } from '../../../modules/automation/automation-rules.service';
 import type { TemplateService } from '../../../modules/template/template.service';
 import type { SearchService } from '../../../modules/search/search.service';
+import type { TestCallService } from '../../../modules/call/test-call/test-call.service';
 import type { AnyToolDescriptor } from '../tool-descriptor';
 import { sessionTools } from './session.tools';
 import { messageTools } from './message.tools';
@@ -18,6 +19,7 @@ import { labelTools } from './label.tools';
 import { automationTools } from './automation.tools';
 import { templateTools } from './template.tools';
 import { searchTools } from './search.tools';
+import { testCallTools } from './test-call.tools';
 
 /** The services each tool family needs. Stubs suffice where a spec only inspects declarations. */
 export interface AgentToolDeps {
@@ -35,6 +37,8 @@ export interface AgentToolDeps {
   search?: SearchService;
   /** SEARCH_CONTAINS_ENABLED: MessageSearch defaults to match=contains only when it is on. */
   searchContainsEnabled?: boolean;
+  /** Experimental Baileys voice-call test. */
+  testCall?: TestCallService;
 }
 
 /**
@@ -56,5 +60,6 @@ export function allAgentTools(deps: AgentToolDeps): AnyToolDescriptor[] {
     ...automationTools(deps.automation),
     ...templateTools(deps.templates),
     ...searchTools(deps.search, deps.searchContainsEnabled),
+    ...testCallTools(deps.testCall),
   ];
 }

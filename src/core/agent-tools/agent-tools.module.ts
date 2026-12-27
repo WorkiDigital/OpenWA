@@ -9,6 +9,7 @@ import { WebhookModule } from '../../modules/webhook/webhook.module';
 import { LabelModule } from '../../modules/label/label.module';
 import { AutomationModule } from '../../modules/automation/automation.module';
 import { TemplateModule } from '../../modules/template/template.module';
+import { CallModule } from '../../modules/call/call.module';
 import { SessionService } from '../../modules/session/session.service';
 import { MessageService } from '../../modules/message/message.service';
 import { SendIdempotencyService } from '../../modules/message/idempotency/send-idempotency.service';
@@ -18,6 +19,7 @@ import { WebhookService } from '../../modules/webhook/webhook.service';
 import { LabelService } from '../../modules/label/label.service';
 import { AutomationRulesService } from '../../modules/automation/automation-rules.service';
 import { TemplateService } from '../../modules/template/template.service';
+import { TestCallService } from '../../modules/call/test-call/test-call.service';
 import { SearchService } from '../../modules/search/search.service';
 import { allAgentTools } from './tools';
 
@@ -32,6 +34,7 @@ import { allAgentTools } from './tools';
     LabelModule,
     AutomationModule,
     TemplateModule,
+    CallModule,
   ],
   providers: [
     {
@@ -49,6 +52,7 @@ import { allAgentTools } from './tools';
         // Optional: SEARCH_ENABLED=false leaves SearchModule (global, so no import here) out of the app.
         { token: SearchService, optional: true },
         ConfigService,
+        TestCallService,
       ],
       useFactory: (
         session: SessionService,
@@ -62,6 +66,7 @@ import { allAgentTools } from './tools';
         idempotency: SendIdempotencyService,
         search: SearchService | undefined,
         config: ConfigService,
+        testCall: TestCallService,
       ) =>
         new ToolRegistryService(
           allAgentTools({
@@ -76,6 +81,7 @@ import { allAgentTools } from './tools';
             idempotency,
             search,
             searchContainsEnabled: config.get<boolean>('search.containsEnabled') === true,
+            testCall,
           }),
         ),
     },

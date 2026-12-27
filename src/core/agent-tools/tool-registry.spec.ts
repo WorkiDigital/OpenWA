@@ -99,12 +99,15 @@ describe('v1 tool surface snapshot', () => {
       'TemplateCreate',
       'TemplateUpdate',
       'TemplateDelete',
+      'TestCallStatus',
+      'TestCallStart',
+      'TestCallHangup',
     ].sort();
 
     const actualNames = [...allAgentTools({} as never)].map(t => t.name).sort();
 
     expect(actualNames).toEqual(expected);
-    expect(expected).toHaveLength(58);
+    expect(expected).toHaveLength(61);
   });
 
   it('places GroupGetInviteCode in the write tier so read-only mounts exclude it', () => {

@@ -16,7 +16,7 @@
 | **Tool registry (`ToolDescriptor`)**                                      | ✅ Implemented | `src/core/agent-tools/tool-descriptor.ts`            |
 | **Tool invoker (auth → chat gate → validate → chat arguments → service)** | ✅ Implemented | `src/core/agent-tools/tool-invoker.ts`               |
 | **Registry service**                                                      | ✅ Implemented | `src/core/agent-tools/tool-registry.service.ts`      |
-| **Curated tool tables (58 tools)**                                        | ✅ Implemented | `src/core/agent-tools/tools/*.tools.ts`              |
+| **Curated tool tables (61 tools)**                                        | ✅ Implemented | `src/core/agent-tools/tools/*.tools.ts`              |
 | **MCP transport adapter**                                                 | ✅ Implemented | `src/modules/mcp/mcp.server.ts`                      |
 | **Opt-in module gate**                                                    | ✅ Implemented | `src/modules/mcp/mcp.module.ts`, `src/app.module.ts` |
 | **Per-key rate limiter**                                                  | ✅ Implemented | `src/modules/mcp/mcp-rate-limit.ts`                  |
@@ -89,7 +89,7 @@ flowchart TB
 flowchart LR
     Client[MCP client] -->|POST /mcp| Adapter
     subgraph Core["src/core/agent-tools (SDK-free)"]
-        Registry[ToolRegistryService<br/>58 ToolDescriptors]
+        Registry[ToolRegistryService<br/>61 ToolDescriptors]
         Invoker[invokeTool<br/>auth → chat gate → validate → chat arguments → handler]
     end
     subgraph Adapter["src/modules/mcp (SDK, opt-in)"]
@@ -147,7 +147,7 @@ The surface is an **allowlist by construction** — a capability is exposed only
 `ToolDescriptor` is written for it. There is no automatic route reflection. Each tool
 declares a `tier` (`read` | `write`) and a `requiredRole` when the call warrants one: every
 write carries its privilege level, and a read carries the role its REST twin requires. The reads at OPERATOR are `MessageSearch`, `WebhooksList`, `WebhookFindBySession` and `WebhookFindOne`,
-`AutomationRuleFindAll` and `AutomationRuleFindOne`, `TemplateFindAll` and `TemplateFindOne`, and `ContactCheckNumber` (each call queries WhatsApp
+`AutomationRuleFindAll` and `AutomationRuleFindOne`, `TemplateFindAll` and `TemplateFindOne`, `TestCallStatus`, and `ContactCheckNumber` (each call queries WhatsApp
 about a third party). `GroupGetInviteCode` sits in the **write tier** at OPERATOR (excluded from default
 `MCP_READONLY=true` mounts): the invite code is a transferable join capability, not plain read data.
 
@@ -161,6 +161,7 @@ about a third party). `GroupGetInviteCode` sits in the **write tier** at OPERATO
 | **Label**      | list, get, chats for a label, labels on a chat                     | upsert, delete, add to chat, remove from chat                                                       |
 | **Automation** | rules list, get (OPERATOR)                                         | —                                                                                                   |
 | **Template**   | list, get (OPERATOR)                                               | create, update, delete                                                                              |
+| **Test call**  | status (OPERATOR)                                                  | start, hangup (OPERATOR)                                                                            |
 
 Each tool is advertised with a `title` and the MCP annotations `readOnlyHint`, `destructiveHint` and
 `idempotentHint`. The `title` is the human name a client shows, the tool name split into words
@@ -183,6 +184,12 @@ WhatsApp users, and the reads return text they wrote (see the
 
 > **Two more tools answer `501` on one engine**, and their descriptions say so. `MessageHistory`
 > and `MessageGetReactions` need whatsapp-web.js; on Baileys use `MessageList` for stored messages.
+
+> **Test calls are experimental and real.** `TestCallStart` rings the given number through a Baileys
+> session only when `CALLS_TEST_ENABLED=true`. `TestCallStatus` reads the current state and
+> `TestCallHangup` ends it. A session-scoped OPERATOR key is required; chat-restricted keys are refused.
+> Live microphone audio and the recording remain on the test-call page/REST API because the audio
+> exchange needs frequent requests and the recording can exceed the MCP result limit.
 
 `MessageList` takes the filters of `GET /sessions/{sessionId}/messages`: `chatId`, `from`, `direction`, `type`,
 `since` and `until` (message time in epoch milliseconds), `orderBy`, an exact `messageId`, and `after`, the id of
