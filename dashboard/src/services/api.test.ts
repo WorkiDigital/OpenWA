@@ -1354,3 +1354,14 @@ test('silence-bounded fetch handles fast completion, stalled bodies, network dro
   await settle();
   assert.equal(await proxyRes.value?.text(), tail);
 });
+
+test('a 204 that still exposes a body stream resolves instead of failing to rebuild the response', async () => {
+  const { templateApi } = await import('./api.ts');
+  globalThis.fetch = (() => {
+    // Some browsers hand a 204 an empty stream, which a constructed Response cannot express.
+    const response = new Response(null, { status: 204 });
+    Object.defineProperty(response, 'body', { value: new ReadableStream({ start: c => c.close() }) });
+    return Promise.resolve(response);
+  }) as typeof fetch;
+  await assert.doesNotReject(templateApi.delete('session-1', 'template-1'));
+});

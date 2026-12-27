@@ -106,6 +106,11 @@ Usa a biblioteca `baileys-voip` 0.1.3 na própria conexão da sessão. Ligada pe
   `node scripts/generate-docs-reference.mjs`; descrições em português em
   `dashboard/src/docs/summaries.pt.json`. Um teste do painel falha se ficarem desatualizadas.
 
+## Exclusão no painel
+
+- Corrigido o erro "Response with null body status cannot have body" ao excluir (modelo e outras ações
+  que respondem 204): a exclusão era feita, mas o painel mostrava erro.
+
 ## Lista de conversas
 
 - Quando a última mensagem não tem texto (áudio, mensagem de voz, foto ou vídeo sem legenda,
