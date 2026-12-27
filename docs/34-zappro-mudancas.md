@@ -85,6 +85,11 @@ Usa a biblioteca `baileys-voip` 0.1.3 na própria conexão da sessão. Ligada pe
   `CALLS_TEST_ENABLED=true`. Chaves limitadas a chats não podem usá-los. Áudio ao vivo e gravação
   continuam na página de teste e na API REST.
 
+## Lista de conversas
+
+- Quando a última mensagem não tem texto (áudio, mensagem de voz, foto ou vídeo sem legenda,
+  figurinha, documento), a lista mostra o ícone e o tipo, por exemplo "🎤 Mensagem de voz".
+
 ## Pendências
 
 - A ligação foi para produção em 26/12 ainda como experimental. Usa a conexão não oficial e há

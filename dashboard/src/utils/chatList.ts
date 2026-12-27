@@ -104,3 +104,25 @@ export function promoteChatWithSnippet<T extends ChatListEntry>(
   updated.unshift(target);
   return updated;
 }
+
+/** The icon of each message type that can reach the list with no text of its own. */
+const SNIPPET_ICONS: Record<string, string> = {
+  image: '📷',
+  video: '🎥',
+  audio: '🎵',
+  voice: '🎤',
+  document: '📄',
+  sticker: '💟',
+  poll: '📊',
+  call: '📞',
+  revoked: '🚫',
+};
+
+/**
+ * What a row shows for a last message with no text (a voice note, an uncaptioned photo, a sticker): its icon and
+ * type name, localised by `label`. Empty for a type not listed, or a chat with no message type at all.
+ */
+export function textlessSnippet(type: string | undefined, label: (type: string) => string): string {
+  const icon = type && Object.hasOwn(SNIPPET_ICONS, type) ? SNIPPET_ICONS[type] : undefined;
+  return icon ? `${icon} ${label(type as string)}` : '';
+}

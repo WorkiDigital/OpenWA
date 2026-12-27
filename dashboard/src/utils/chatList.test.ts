@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyIncomingToChatList, promoteChatWithSnippet, type ChatListEntry } from './chatList.ts';
+import { applyIncomingToChatList, promoteChatWithSnippet, textlessSnippet, type ChatListEntry } from './chatList.ts';
 
 const chat = (id: string, over: Partial<ChatListEntry> = {}): ChatListEntry => ({
   id,
@@ -159,4 +159,24 @@ test('a contact message with no usable card falls back to the contact label', ()
   assert.equal(incoming(undefined).chats[0].lastMessage, CONTACT);
   // A contact the gateway sent is stored as its name, which is already a snippet.
   assert.equal(incoming('📇 Carol Jones').chats[0].lastMessage, '📇 Carol Jones');
+});
+
+test('textlessSnippet names a message with no text by its type', () => {
+  assert.equal(
+    textlessSnippet('voice', type => `label:${type}`),
+    '🎤 label:voice',
+  );
+  assert.equal(
+    textlessSnippet('image', () => 'Imagem'),
+    '📷 Imagem',
+  );
+});
+
+test('textlessSnippet stays empty for a text message or no type', () => {
+  for (const type of ['text', 'unknown', 'toString', undefined]) {
+    assert.equal(
+      textlessSnippet(type, () => 'x'),
+      '',
+    );
+  }
 });

@@ -30,6 +30,7 @@ import type { UseQueryResult } from '@tanstack/react-query';
 import type { Channel, Chat, ContactStatusGroup, Session } from '../../services/api';
 import { useDeniedPermissions, useRole } from '../../hooks/useRole';
 import { CHAT_LIST_FILTERS, type ChatListFilter } from '../../utils/chatFilters';
+import { textlessSnippet } from '../../utils/chatList';
 import { chatTitle, savedChatName } from '../../utils/formatPhone';
 import { onTabListKeyDown } from '../../utils/tabKeys';
 import { contactSnippet, isVCardBody } from '../../utils/vcard';
@@ -141,7 +142,7 @@ const ChatListRow = memo(
     const lastSnippet =
       chat.lastMessageType === 'contact' || isVCardBody(chat.lastMessage)
         ? contactSnippet(chat.lastMessage, `👤 ${t('chats.media.contact')}`)
-        : chat.lastMessage || '';
+        : chat.lastMessage || textlessSnippet(chat.lastMessageType, type => t(`chats.messageType.${type}`));
     // Text that is only whitespace is nothing to send, so it is no draft to show either.
     const showDraft = Boolean(draft?.trim()) && !active;
     const snippetTitle = showDraft ? draft : lastSnippet;
@@ -184,8 +185,8 @@ const ChatListRow = memo(
             {chat.timestamp ? <span className="chat-item-time">{formatChatTime(chat.timestamp)}</span> : null}
           </div>
           <div className="chat-item-bottom">
-            {/* An empty snippet with a timestamp is a message with no text (a voice note, a sticker,
-                an uncaptioned photo), not an empty chat. A parked draft replaces the last-message
+            {/* A message with no text (a voice note, a sticker, an uncaptioned photo) is named by its type. An
+                empty snippet with a timestamp is not an empty chat either. A parked draft replaces the last-message
                 preview until the room is open again. Its label stands beside the snippet, not in it:
                 inside, the label's first letter would set the direction of the whole line, and a draft
                 written the other way round would lose its start to the ellipsis. */}
