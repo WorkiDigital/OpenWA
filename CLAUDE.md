@@ -11,6 +11,8 @@ Contexto do produto em [PROJECT.md](PROJECT.md); o que mudou no fork em
 - A cada alteração, antes do commit, atualize no mesmo commit o que ela afetar em `CLAUDE.md`,
   `README.md`, `PROJECT.md` ou `docs/`, e avise o que foi atualizado.
   O roteiro está em `.claude/skills/atualizar-documentacao/SKILL.md`.
+- Ao mudar uma rota, rode `npm run openapi:export` e `node scripts/generate-docs-reference.mjs`, e
+  atualize os guias da página pública `/docs` (`dashboard/src/docs/`).
 - Nunca coloque senhas, chaves ou tokens na documentação nem no código.
 - O nome visível é Zappro; repositório, serviços, URLs e cabeçalhos continuam `openwa` / `X-OpenWA-*`.
 - `main` é produção. `ligacoes-teste` é o ambiente de teste, com itens experimentais: **não faça merge

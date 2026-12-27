@@ -27,6 +27,7 @@ import './App.css';
 import { SharedPairing } from './pages/SharedPairing';
 
 const Login = lazy(() => import('./pages/Login').then(m => ({ default: m.Login })));
+const ApiDocs = lazy(() => import('./pages/ApiDocs'));
 const Dashboard = lazy(() => import('./pages/Dashboard').then(m => ({ default: m.Dashboard })));
 const Sessions = lazy(() => import('./pages/Sessions').then(m => ({ default: m.Sessions })));
 const Chats = lazy(() => import('./pages/Chats').then(m => ({ default: m.Chats })));
@@ -305,6 +306,13 @@ function AppContent() {
 
 function App() {
   if (window.location.pathname === '/connect-whatsapp') return <SharedPairing />;
+  if (/^\/docs\/?$/.test(window.location.pathname)) {
+    return (
+      <Suspense fallback={null}>
+        <ApiDocs />
+      </Suspense>
+    );
+  }
   return (
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>

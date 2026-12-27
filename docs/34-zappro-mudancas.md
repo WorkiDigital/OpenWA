@@ -15,7 +15,10 @@ e `X-OpenWA-*`), para não quebrar integrações.
 | Lista (formato clássico)                                                                          | produção e teste | confirmada no iPhone                                                     |
 | Botões, lista e Pix no Testador de mensagens                                                      | produção e teste | tela ainda não conferida por uso                                         |
 | Nome, logo provisório e favicon Zappro                                                            | produção e teste | publicado                                                                |
+| Logo e favicon no azul do painel, com o desenho no topo                                           | produção         | publicado em 27/12                                                       |
+| Tipo da última mensagem sem texto na lista de conversas                                           | produção         | publicado em 27/12; falta conferir nas conversas                         |
 | Ligação de voz com som ao vivo e gravação                                                         | produção e teste | experimental                                                             |
+| Ligação de teste pelo MCP (`TestCallStatus`, `TestCallStart`, `TestCallHangup`)                   | produção         | experimental                                                             |
 | Cartão Pix (`send-pix`)                                                                           | produção e teste | confirmado no celular (recurso não oficial)                              |
 
 - Produção: branch `main`, serviço `openwa` no EasyPanel.
@@ -89,6 +92,15 @@ Usa a biblioteca `baileys-voip` 0.1.3 na própria conexão da sessão. Ligada pe
 
 - O logo (login), o ícone do topo do painel e o favicon usam o azul do painel (`#315bd9`). O topo
   mostra o mesmo desenho do favicon.
+
+## Página de documentação (`/docs`)
+
+- Página pública do painel, em português e inglês (`?lang=en`), para quem integra a API: guias e a
+  lista das rotas. Não pede login, não chama a API e não mostra dados da instalação.
+- O link "Ver documentação" da tela de login abre essa página.
+- Guias: `dashboard/src/docs/guides.ts`. Lista de rotas: gerada do `openapi.json` com
+  `node scripts/generate-docs-reference.mjs`; descrições em português em
+  `dashboard/src/docs/summaries.pt.json`. Um teste do painel falha se ficarem desatualizadas.
 
 ## Lista de conversas
 

@@ -1,0 +1,2194 @@
+[
+  {
+    "key": "POST /api/sessions",
+    "tag": "sessions",
+    "summary": "Create a new WhatsApp session",
+    "fields": [
+      {
+        "name": "name",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "config",
+        "type": "object",
+        "required": false
+      },
+      {
+        "name": "proxyUrl",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "proxyType",
+        "type": "string",
+        "required": false,
+        "values": ["http", "https", "socks4", "socks5"]
+      }
+    ]
+  },
+  {
+    "key": "GET /api/sessions",
+    "tag": "sessions",
+    "summary": "List all sessions",
+    "query": ["limit", "offset", "name"]
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}",
+    "tag": "sessions",
+    "summary": "Get session by ID"
+  },
+  {
+    "key": "DELETE /api/sessions/{sessionId}",
+    "tag": "sessions",
+    "summary": "Delete a session"
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/config",
+    "tag": "sessions",
+    "summary": "Get the tunable configuration for a session"
+  },
+  {
+    "key": "PATCH /api/sessions/{sessionId}/config",
+    "tag": "sessions",
+    "summary": "Update the tunable configuration for a session",
+    "fields": [
+      {
+        "name": "autoRejectCalls",
+        "type": "boolean",
+        "required": false
+      },
+      {
+        "name": "maxReconnectAttempts",
+        "type": "integer",
+        "required": false
+      },
+      {
+        "name": "reconnectBaseDelay",
+        "type": "integer",
+        "required": false
+      },
+      {
+        "name": "linkPreview",
+        "type": "boolean",
+        "required": false
+      },
+      {
+        "name": "quietHours",
+        "type": "object",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/proxy",
+    "tag": "sessions",
+    "summary": "Get the per-session egress proxy configuration (credentials masked)"
+  },
+  {
+    "key": "PATCH /api/sessions/{sessionId}/proxy",
+    "tag": "sessions",
+    "summary": "Update the per-session egress proxy configuration",
+    "fields": [
+      {
+        "name": "proxyUrl",
+        "type": "string",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/start",
+    "tag": "sessions",
+    "summary": "Start a session and initialize WhatsApp connection",
+    "query": ["relink"]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/stop",
+    "tag": "sessions",
+    "summary": "Stop a session and disconnect WhatsApp"
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/logout",
+    "tag": "sessions",
+    "summary": "Log out of WhatsApp (unlinks this device) and stop the session"
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/force-kill",
+    "tag": "sessions",
+    "summary": "Force-kill a stuck session (SIGKILL its wedged engine, then tear it down)"
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/qr",
+    "tag": "sessions",
+    "summary": "Get QR code for session authentication"
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/pairing-code",
+    "tag": "sessions",
+    "summary": "Request an 8-char pairing code to link via phone number (alternative to QR)",
+    "fields": [
+      {
+        "name": "phoneNumber",
+        "type": "string",
+        "required": true
+      }
+    ]
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/groups",
+    "tag": "sessions",
+    "summary": "Get all groups for a session",
+    "query": ["limit", "offset"]
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/chats",
+    "tag": "sessions",
+    "summary": "Get active chats for a session",
+    "query": ["limit", "offset"]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/zernio/sync-history",
+    "tag": "sessions",
+    "summary": "Import a Zernio session's pre-existing WhatsApp history into the gateway"
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/chats/read",
+    "tag": "sessions",
+    "summary": "Mark a chat as read/seen",
+    "fields": [
+      {
+        "name": "chatId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "messageIds",
+        "type": "string[]",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/presence/subscribe",
+    "tag": "sessions",
+    "summary": "Subscribe to a chat's presence",
+    "fields": [
+      {
+        "name": "chatId",
+        "type": "string",
+        "required": true
+      }
+    ]
+  },
+  {
+    "key": "PUT /api/sessions/{sessionId}/presence",
+    "tag": "sessions",
+    "summary": "Set the account's own global presence (appear online or offline)",
+    "fields": [
+      {
+        "name": "available",
+        "type": "boolean",
+        "required": true
+      }
+    ]
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/presence/{chatId}",
+    "tag": "sessions",
+    "summary": "Read a chat's last reported presence"
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/chats/unread",
+    "tag": "sessions",
+    "summary": "Mark a chat as unread",
+    "fields": [
+      {
+        "name": "chatId",
+        "type": "string",
+        "required": true
+      }
+    ]
+  },
+  {
+    "key": "DELETE /api/sessions/{sessionId}/chats/{chatId}/messages",
+    "tag": "sessions",
+    "summary": "Delete every message in a chat, keeping the chat itself"
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/chats/archive",
+    "tag": "sessions",
+    "summary": "Archive or unarchive a chat",
+    "fields": [
+      {
+        "name": "chatId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "archive",
+        "type": "boolean",
+        "required": true
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/chats/mute",
+    "tag": "sessions",
+    "summary": "Mute or unmute a chat",
+    "fields": [
+      {
+        "name": "chatId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "muteUntil",
+        "type": "integer",
+        "required": true
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/chats/pin",
+    "tag": "sessions",
+    "summary": "Pin or unpin a chat at the top of the chat list",
+    "fields": [
+      {
+        "name": "chatId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "pin",
+        "type": "boolean",
+        "required": true
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/chats/delete",
+    "tag": "sessions",
+    "summary": "Delete a chat from the chat list (e.g. a group you have left)",
+    "fields": [
+      {
+        "name": "chatId",
+        "type": "string",
+        "required": true
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/chats/typing",
+    "tag": "sessions",
+    "summary": "Send a typing/recording presence indicator to a chat (or clear it with 'paused')",
+    "fields": [
+      {
+        "name": "chatId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "state",
+        "type": "string",
+        "required": true,
+        "values": ["typing", "recording", "paused"]
+      }
+    ]
+  },
+  {
+    "key": "GET /api/sessions/stats/overview",
+    "tag": "sessions",
+    "summary": "Get session statistics for multi-session monitoring"
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/messages",
+    "tag": "messages",
+    "summary": "Get message history for a session",
+    "query": [
+      "limit",
+      "offset",
+      "inlineMedia",
+      "since",
+      "until",
+      "direction",
+      "orderBy",
+      "type",
+      "after",
+      "from",
+      "chatId",
+      "messageId"
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/messages/send-text",
+    "tag": "messages",
+    "summary": "Send a text message",
+    "fields": [
+      {
+        "name": "chatId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "text",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "mentions",
+        "type": "string[]",
+        "required": false
+      },
+      {
+        "name": "linkPreview",
+        "type": "boolean",
+        "required": false
+      },
+      {
+        "name": "customLinkPreview",
+        "type": "object",
+        "required": false
+      },
+      {
+        "name": "quotedMessageId",
+        "type": "string",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/messages/send-template",
+    "tag": "messages",
+    "summary": "Render a stored text template and send it as a text message",
+    "fields": [
+      {
+        "name": "chatId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "templateId",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "templateName",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "vars",
+        "type": "object",
+        "required": false
+      },
+      {
+        "name": "mentions",
+        "type": "string[]",
+        "required": false
+      },
+      {
+        "name": "linkPreview",
+        "type": "boolean",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/messages/send-image",
+    "tag": "messages",
+    "summary": "Send an image message",
+    "fields": [
+      {
+        "name": "chatId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "url",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "base64",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "mimetype",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "filename",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "caption",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "mentions",
+        "type": "string[]",
+        "required": false
+      },
+      {
+        "name": "quotedMessageId",
+        "type": "string",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/messages/send-album",
+    "tag": "messages",
+    "summary": "Send photos as one album",
+    "fields": [
+      {
+        "name": "chatId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "items",
+        "type": "object[]",
+        "required": true
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/messages/send-video",
+    "tag": "messages",
+    "summary": "Send a video message",
+    "fields": [
+      {
+        "name": "chatId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "url",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "base64",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "mimetype",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "filename",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "caption",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "mentions",
+        "type": "string[]",
+        "required": false
+      },
+      {
+        "name": "quotedMessageId",
+        "type": "string",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/messages/send-audio",
+    "tag": "messages",
+    "summary": "Send an audio/voice message",
+    "fields": [
+      {
+        "name": "chatId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "url",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "base64",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "mimetype",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "filename",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "caption",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "mentions",
+        "type": "string[]",
+        "required": false
+      },
+      {
+        "name": "quotedMessageId",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "ptt",
+        "type": "boolean",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/messages/send-document",
+    "tag": "messages",
+    "summary": "Send a document/file",
+    "fields": [
+      {
+        "name": "chatId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "url",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "base64",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "mimetype",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "filename",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "caption",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "mentions",
+        "type": "string[]",
+        "required": false
+      },
+      {
+        "name": "quotedMessageId",
+        "type": "string",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/messages/send-location",
+    "tag": "messages",
+    "summary": "Send a location message",
+    "fields": [
+      {
+        "name": "chatId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "latitude",
+        "type": "number",
+        "required": true
+      },
+      {
+        "name": "longitude",
+        "type": "number",
+        "required": true
+      },
+      {
+        "name": "description",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "address",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "quotedMessageId",
+        "type": "string",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/messages/send-contact",
+    "tag": "messages",
+    "summary": "Send a contact card message",
+    "fields": [
+      {
+        "name": "chatId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "contactName",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "contactNumber",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "quotedMessageId",
+        "type": "string",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/messages/send-sticker",
+    "tag": "messages",
+    "summary": "Send a sticker message",
+    "fields": [
+      {
+        "name": "chatId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "url",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "base64",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "mimetype",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "filename",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "caption",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "mentions",
+        "type": "string[]",
+        "required": false
+      },
+      {
+        "name": "quotedMessageId",
+        "type": "string",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/messages/send-poll",
+    "tag": "messages",
+    "summary": "Send a native WhatsApp poll",
+    "fields": [
+      {
+        "name": "chatId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "name",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "options",
+        "type": "string[]",
+        "required": true
+      },
+      {
+        "name": "allowMultipleAnswers",
+        "type": "boolean",
+        "required": false
+      },
+      {
+        "name": "quotedMessageId",
+        "type": "string",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/messages/send-interactive",
+    "tag": "messages",
+    "summary": "Send interactive buttons or a list (unofficial, Baileys engine only)",
+    "fields": [
+      {
+        "name": "chatId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "text",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "title",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "footer",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "buttons",
+        "type": "object[]",
+        "required": false
+      },
+      {
+        "name": "list",
+        "type": "object",
+        "required": false
+      },
+      {
+        "name": "variant",
+        "type": "string",
+        "required": false,
+        "values": ["native", "viewonce"]
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/messages/send-pix",
+    "tag": "messages",
+    "summary": "Send a native Pix card (unofficial, Baileys engine only; does not charge or confirm)",
+    "fields": [
+      {
+        "name": "chatId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "pixKey",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "keyType",
+        "type": "string",
+        "required": true,
+        "values": ["CPF", "CNPJ", "PHONE", "EMAIL", "EVP"]
+      },
+      {
+        "name": "merchantName",
+        "type": "string",
+        "required": true
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/messages/reply",
+    "tag": "messages",
+    "summary": "Reply to a message",
+    "fields": [
+      {
+        "name": "chatId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "quotedMessageId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "text",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "mentions",
+        "type": "string[]",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/messages/click-button",
+    "tag": "messages",
+    "summary": "Click a button on a WhatsApp Business prompt (Baileys only)",
+    "fields": [
+      {
+        "name": "chatId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "messageId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "buttonId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "text",
+        "type": "string",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/messages/forward",
+    "tag": "messages",
+    "summary": "Forward a message to another chat",
+    "fields": [
+      {
+        "name": "fromChatId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "toChatId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "messageId",
+        "type": "string",
+        "required": true
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/messages/react",
+    "tag": "messages",
+    "summary": "Add or remove a reaction to a message",
+    "fields": [
+      {
+        "name": "chatId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "messageId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "emoji",
+        "type": "string",
+        "required": true
+      }
+    ]
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/messages/batch/{batchId}",
+    "tag": "messages",
+    "summary": "Get batch processing status"
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/messages/batch/{batchId}/cancel",
+    "tag": "messages",
+    "summary": "Cancel a running batch"
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/messages/{chatId}/history",
+    "tag": "messages",
+    "summary": "Fetch chat history live from WhatsApp",
+    "query": ["limit", "includeMedia", "deep"]
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/messages/{chatId}/{messageId}/reactions",
+    "tag": "messages",
+    "summary": "Get reactions for a specific message"
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/messages/{chatId}/{messageId}/receipts",
+    "tag": "messages",
+    "summary": "Get delivery and read receipts for a specific message"
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/messages/{chatId}/{messageId}/media",
+    "tag": "messages",
+    "summary": "Download a message’s stored media"
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/messages/delete",
+    "tag": "messages",
+    "summary": "Delete a message",
+    "fields": [
+      {
+        "name": "chatId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "messageId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "forEveryone",
+        "type": "boolean",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/messages/vote-poll",
+    "tag": "messages",
+    "summary": "Cast a vote on a poll",
+    "fields": [
+      {
+        "name": "chatId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "pollMessageId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "options",
+        "type": "string[]",
+        "required": true
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/messages/pin",
+    "tag": "messages",
+    "summary": "Pin a message in its chat",
+    "fields": [
+      {
+        "name": "chatId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "messageId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "durationSeconds",
+        "type": "number",
+        "required": false,
+        "values": [86400, 604800, 2592000]
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/messages/unpin",
+    "tag": "messages",
+    "summary": "Remove a message’s pin",
+    "fields": [
+      {
+        "name": "chatId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "messageId",
+        "type": "string",
+        "required": true
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/messages/star",
+    "tag": "messages",
+    "summary": "Star or unstar a message",
+    "fields": [
+      {
+        "name": "chatId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "messageId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "star",
+        "type": "boolean",
+        "required": true
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/messages/edit",
+    "tag": "messages",
+    "summary": "Edit the text of a message sent by this account",
+    "fields": [
+      {
+        "name": "chatId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "messageId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "body",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "mentions",
+        "type": "string[]",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/messages/send-bulk",
+    "tag": "messages",
+    "summary": "Send messages to multiple recipients (async batch processing)",
+    "fields": [
+      {
+        "name": "batchId",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "messages",
+        "type": "object[]",
+        "required": true
+      },
+      {
+        "name": "options",
+        "type": "object",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/webhooks",
+    "tag": "webhooks",
+    "summary": "Create a webhook for the session",
+    "fields": [
+      {
+        "name": "url",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "events",
+        "type": "string[]",
+        "required": false,
+        "values": [
+          "message.received",
+          "message.sent",
+          "message.ack",
+          "message.receipt",
+          "message.failed",
+          "message.revoked",
+          "message.reaction",
+          "message.edited",
+          "status.received",
+          "session.status",
+          "session.qr",
+          "session.authenticated",
+          "session.disconnected",
+          "session.reconnect_loop",
+          "session.restriction",
+          "presence.update",
+          "event.response",
+          "poll.vote",
+          "chat.update",
+          "group.join",
+          "group.leave",
+          "group.update",
+          "group.join_request",
+          "call.received",
+          "call.accepted",
+          "call.rejected",
+          "call.missed",
+          "*"
+        ]
+      },
+      {
+        "name": "secret",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "headers",
+        "type": "object",
+        "required": false
+      },
+      {
+        "name": "filters",
+        "type": "object",
+        "required": false
+      },
+      {
+        "name": "retryCount",
+        "type": "integer",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/webhooks",
+    "tag": "webhooks",
+    "summary": "List all webhooks for a session"
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/webhooks/{id}",
+    "tag": "webhooks",
+    "summary": "Get a webhook by ID"
+  },
+  {
+    "key": "PUT /api/sessions/{sessionId}/webhooks/{id}",
+    "tag": "webhooks",
+    "summary": "Update a webhook",
+    "fields": [
+      {
+        "name": "url",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "events",
+        "type": "string[]",
+        "required": false,
+        "values": [
+          "message.received",
+          "message.sent",
+          "message.ack",
+          "message.receipt",
+          "message.failed",
+          "message.revoked",
+          "message.reaction",
+          "message.edited",
+          "status.received",
+          "session.status",
+          "session.qr",
+          "session.authenticated",
+          "session.disconnected",
+          "session.reconnect_loop",
+          "session.restriction",
+          "presence.update",
+          "event.response",
+          "poll.vote",
+          "chat.update",
+          "group.join",
+          "group.leave",
+          "group.update",
+          "group.join_request",
+          "call.received",
+          "call.accepted",
+          "call.rejected",
+          "call.missed",
+          "*"
+        ]
+      },
+      {
+        "name": "secret",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "headers",
+        "type": "object",
+        "required": false
+      },
+      {
+        "name": "filters",
+        "type": "object",
+        "required": false
+      },
+      {
+        "name": "active",
+        "type": "boolean",
+        "required": false
+      },
+      {
+        "name": "retryCount",
+        "type": "integer",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "DELETE /api/sessions/{sessionId}/webhooks/{id}",
+    "tag": "webhooks",
+    "summary": "Delete a webhook"
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/webhooks/{id}/test",
+    "tag": "webhooks",
+    "summary": "Test a webhook by sending a test payload"
+  },
+  {
+    "key": "GET /api/webhooks/delivery-failures",
+    "tag": "webhooks",
+    "summary": "List failed or unsent webhook deliveries, most recent first",
+    "query": ["limit", "offset", "sessionId"]
+  },
+  {
+    "key": "POST /api/webhooks/delivery-failures/redrive",
+    "tag": "webhooks",
+    "summary": "Replay recorded webhook deliveries that still hold their event data",
+    "fields": [
+      {
+        "name": "sessionId",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "webhookId",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "ids",
+        "type": "string[]",
+        "required": false
+      },
+      {
+        "name": "limit",
+        "type": "integer",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "GET /api/webhooks",
+    "tag": "webhooks",
+    "summary": "List webhooks visible to the calling key (scoped to its allowed sessions)",
+    "query": ["limit", "offset"]
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/contacts",
+    "tag": "contacts",
+    "summary": "Get all contacts for a session",
+    "query": ["limit", "offset"]
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/contacts/profile-pictures",
+    "tag": "contacts",
+    "summary": "Batch-resolve profile picture URLs for up to 50 contacts",
+    "query": ["ids"]
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/contacts/blocked",
+    "tag": "contacts",
+    "summary": "List the contacts this account has blocked"
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/contacts/{contactId}",
+    "tag": "contacts",
+    "summary": "Get a specific contact by ID"
+  },
+  {
+    "key": "PUT /api/sessions/{sessionId}/contacts/{contactId}",
+    "tag": "contacts",
+    "summary": "Save a contact to the account's addressbook, or edit an existing entry",
+    "fields": [
+      {
+        "name": "firstName",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "lastName",
+        "type": "string",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "DELETE /api/sessions/{sessionId}/contacts/{contactId}",
+    "tag": "contacts",
+    "summary": "Remove a contact from the account's addressbook"
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/contacts/check/{number}",
+    "tag": "contacts",
+    "summary": "Check if a phone number exists on WhatsApp"
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/contacts/{number}/lid",
+    "tag": "contacts",
+    "summary": "Look up the LID of a phone number"
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/contacts/{contactId}/profile-picture",
+    "tag": "contacts",
+    "summary": "Get profile picture URL for a contact"
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/contacts/{contactId}/phone",
+    "tag": "contacts",
+    "summary": "Resolve a contact id (e.g. an @lid) to a phone number — best-effort"
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/contacts/{contactId}/block",
+    "tag": "contacts",
+    "summary": "Block a contact"
+  },
+  {
+    "key": "DELETE /api/sessions/{sessionId}/contacts/{contactId}/block",
+    "tag": "contacts",
+    "summary": "Unblock a contact"
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/groups",
+    "tag": "groups",
+    "summary": "Create a new group",
+    "fields": [
+      {
+        "name": "name",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "participants",
+        "type": "string[]",
+        "required": true
+      }
+    ]
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/groups/join-info",
+    "tag": "groups",
+    "summary": "Preview a group from its invite code, without joining",
+    "query": ["code"]
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/groups/{groupId}",
+    "tag": "groups",
+    "summary": "Get detailed group info"
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/groups/join",
+    "tag": "groups",
+    "summary": "Join a group via invite code",
+    "fields": [
+      {
+        "name": "inviteCode",
+        "type": "string",
+        "required": true
+      }
+    ]
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/groups/{groupId}/settings",
+    "tag": "groups",
+    "summary": "Get group settings (announce / locked / ephemeral timer / member-add mode)"
+  },
+  {
+    "key": "PUT /api/sessions/{sessionId}/groups/{groupId}/settings",
+    "tag": "groups",
+    "summary": "Update group settings (announce / locked / ephemeral timer / member-add mode)",
+    "fields": [
+      {
+        "name": "announce",
+        "type": "boolean",
+        "required": false
+      },
+      {
+        "name": "locked",
+        "type": "boolean",
+        "required": false
+      },
+      {
+        "name": "ephemeralSeconds",
+        "type": "integer",
+        "required": false
+      },
+      {
+        "name": "memberAddMode",
+        "type": "string",
+        "required": false,
+        "values": ["all", "admins"]
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/groups/{groupId}/participants",
+    "tag": "groups",
+    "summary": "Add participants to a group",
+    "fields": [
+      {
+        "name": "participants",
+        "type": "string[]",
+        "required": true
+      }
+    ]
+  },
+  {
+    "key": "DELETE /api/sessions/{sessionId}/groups/{groupId}/participants",
+    "tag": "groups",
+    "summary": "Remove participants from a group",
+    "fields": [
+      {
+        "name": "participants",
+        "type": "string[]",
+        "required": true
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/groups/{groupId}/participants/promote",
+    "tag": "groups",
+    "summary": "Promote participants to admin",
+    "fields": [
+      {
+        "name": "participants",
+        "type": "string[]",
+        "required": true
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/groups/{groupId}/participants/demote",
+    "tag": "groups",
+    "summary": "Demote participants from admin",
+    "fields": [
+      {
+        "name": "participants",
+        "type": "string[]",
+        "required": true
+      }
+    ]
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/groups/{groupId}/membership-requests",
+    "tag": "groups",
+    "summary": "List pending join requests for a group"
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/groups/{groupId}/membership-requests/approve",
+    "tag": "groups",
+    "summary": "Approve pending join requests",
+    "fields": [
+      {
+        "name": "participants",
+        "type": "string[]",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/groups/{groupId}/membership-requests/reject",
+    "tag": "groups",
+    "summary": "Reject pending join requests",
+    "fields": [
+      {
+        "name": "participants",
+        "type": "string[]",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "PUT /api/sessions/{sessionId}/groups/{groupId}/subject",
+    "tag": "groups",
+    "summary": "Change group name/subject",
+    "fields": [
+      {
+        "name": "subject",
+        "type": "string",
+        "required": true
+      }
+    ]
+  },
+  {
+    "key": "PUT /api/sessions/{sessionId}/groups/{groupId}/description",
+    "tag": "groups",
+    "summary": "Change group description",
+    "fields": [
+      {
+        "name": "description",
+        "type": "string",
+        "required": true
+      }
+    ]
+  },
+  {
+    "key": "PUT /api/sessions/{sessionId}/groups/{groupId}/member-label",
+    "tag": "groups",
+    "summary": "Set this account's member label in a group",
+    "fields": [
+      {
+        "name": "label",
+        "type": "string",
+        "required": true
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/groups/{groupId}/leave",
+    "tag": "groups",
+    "summary": "Leave a group"
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/groups/{groupId}/picture",
+    "tag": "groups",
+    "summary": "Get the group's picture URL"
+  },
+  {
+    "key": "PUT /api/sessions/{sessionId}/groups/{groupId}/picture",
+    "tag": "groups",
+    "summary": "Set the group's picture",
+    "fields": [
+      {
+        "name": "url",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "base64",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "mimetype",
+        "type": "string",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "DELETE /api/sessions/{sessionId}/groups/{groupId}/picture",
+    "tag": "groups",
+    "summary": "Remove the group's picture"
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/groups/{groupId}/invite-code",
+    "tag": "groups",
+    "summary": "Get group invite code/link"
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/groups/{groupId}/invite-code/revoke",
+    "tag": "groups",
+    "summary": "Revoke group invite code and generate new one"
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/labels",
+    "tag": "labels",
+    "summary": "Get all labels (WhatsApp Business only)"
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/labels/{labelId}",
+    "tag": "labels",
+    "summary": "Get a specific label by ID"
+  },
+  {
+    "key": "PUT /api/sessions/{sessionId}/labels/{labelId}",
+    "tag": "labels",
+    "summary": "Create or update a label",
+    "fields": [
+      {
+        "name": "name",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "color",
+        "type": "integer",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "DELETE /api/sessions/{sessionId}/labels/{labelId}",
+    "tag": "labels",
+    "summary": "Delete a label"
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/labels/{labelId}/chats",
+    "tag": "labels",
+    "summary": "Get every chat carrying a label"
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/labels/chat/{chatId}",
+    "tag": "labels",
+    "summary": "Get labels for a specific chat"
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/labels/chat/{chatId}",
+    "tag": "labels",
+    "summary": "Add a label to a chat",
+    "fields": [
+      {
+        "name": "labelId",
+        "type": "string",
+        "required": true
+      }
+    ]
+  },
+  {
+    "key": "DELETE /api/sessions/{sessionId}/labels/chat/{chatId}/{labelId}",
+    "tag": "labels",
+    "summary": "Remove a label from a chat"
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/channels",
+    "tag": "channels",
+    "summary": "Get all subscribed channels/newsletters"
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/channels",
+    "tag": "channels",
+    "summary": "Create a channel",
+    "fields": [
+      {
+        "name": "name",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "description",
+        "type": "string",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/channels/{channelId}",
+    "tag": "channels",
+    "summary": "Get a specific channel by ID"
+  },
+  {
+    "key": "DELETE /api/sessions/{sessionId}/channels/{channelId}",
+    "tag": "channels",
+    "summary": "Unsubscribe from a channel"
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/channels/{channelId}/messages",
+    "tag": "channels",
+    "summary": "Get messages from a channel",
+    "query": ["limit"]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/channels/{channelId}/delete",
+    "tag": "channels",
+    "summary": "Delete a channel this account owns"
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/channels/{channelId}/mute",
+    "tag": "channels",
+    "summary": "Mute or unmute a channel",
+    "fields": [
+      {
+        "name": "mute",
+        "type": "boolean",
+        "required": true
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/channels/{channelId}/admins/demote",
+    "tag": "channels",
+    "summary": "Demote a channel admin back to a subscriber",
+    "fields": [
+      {
+        "name": "userId",
+        "type": "string",
+        "required": true
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/channels/{channelId}/owner/transfer",
+    "tag": "channels",
+    "summary": "Transfer channel ownership to another account",
+    "fields": [
+      {
+        "name": "newOwnerId",
+        "type": "string",
+        "required": true
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/channels/subscribe",
+    "tag": "channels",
+    "summary": "Subscribe to a channel using invite code",
+    "fields": [
+      {
+        "name": "inviteCode",
+        "type": "string",
+        "required": true
+      }
+    ]
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/status",
+    "tag": "status",
+    "summary": "Get all contact status updates"
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/status/{id}",
+    "tag": "status",
+    "summary": "Get status updates from a specific contact"
+  },
+  {
+    "key": "DELETE /api/sessions/{sessionId}/status/{id}",
+    "tag": "status",
+    "summary": "Delete own status"
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/status/{statusId}/media",
+    "tag": "status",
+    "summary": "Stream a stored status media file"
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/status/send-text",
+    "tag": "status",
+    "summary": "Post a text status",
+    "fields": [
+      {
+        "name": "text",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "backgroundColor",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "font",
+        "type": "number",
+        "required": false,
+        "values": [0, 1, 2, 6, 7, 8, 9, 10]
+      },
+      {
+        "name": "recipients",
+        "type": "string[]",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/status/send-image",
+    "tag": "status",
+    "summary": "Post an image status",
+    "fields": [
+      {
+        "name": "image",
+        "type": "object",
+        "required": true
+      },
+      {
+        "name": "caption",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "recipients",
+        "type": "string[]",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/status/send-video",
+    "tag": "status",
+    "summary": "Post a video status",
+    "fields": [
+      {
+        "name": "video",
+        "type": "object",
+        "required": true
+      },
+      {
+        "name": "caption",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "recipients",
+        "type": "string[]",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/status/send-voice",
+    "tag": "status",
+    "summary": "Post an audio status as a voice note",
+    "fields": [
+      {
+        "name": "audio",
+        "type": "object",
+        "required": true
+      },
+      {
+        "name": "backgroundColor",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "recipients",
+        "type": "string[]",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/media/convert",
+    "tag": "media",
+    "summary": "Whether server-side media conversion is available"
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/media/convert/voice",
+    "tag": "media",
+    "summary": "Convert audio into a WhatsApp voice note (Ogg/Opus)",
+    "fields": [
+      {
+        "name": "url",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "base64",
+        "type": "string",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/media/convert/video",
+    "tag": "media",
+    "summary": "Convert video into a WhatsApp-compatible MP4",
+    "fields": [
+      {
+        "name": "url",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "base64",
+        "type": "string",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/catalog",
+    "tag": "catalog",
+    "summary": "Get business catalog info (Baileys engine only)"
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/catalog/products",
+    "tag": "catalog",
+    "summary": "List catalog products (Baileys engine only)",
+    "query": ["page", "limit"]
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/catalog/products/{productId}",
+    "tag": "catalog",
+    "summary": "Get a specific product (Baileys engine only)"
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/messages/send-product",
+    "tag": "catalog",
+    "summary": "Send a product message (Baileys engine only)",
+    "fields": [
+      {
+        "name": "chatId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "productId",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "body",
+        "type": "string",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/templates",
+    "tag": "templates",
+    "summary": "Create a message template for the session",
+    "fields": [
+      {
+        "name": "name",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "body",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "header",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "footer",
+        "type": "string",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/templates",
+    "tag": "templates",
+    "summary": "List all templates for a session"
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/templates/{id}",
+    "tag": "templates",
+    "summary": "Get a template by ID"
+  },
+  {
+    "key": "PUT /api/sessions/{sessionId}/templates/{id}",
+    "tag": "templates",
+    "summary": "Update a template",
+    "fields": [
+      {
+        "name": "name",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "body",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "header",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "footer",
+        "type": "string",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "DELETE /api/sessions/{sessionId}/templates/{id}",
+    "tag": "templates",
+    "summary": "Delete a template"
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/automation-rules",
+    "tag": "automation",
+    "summary": "Create an autoreply rule",
+    "fields": [
+      {
+        "name": "name",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "replyText",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "conditions",
+        "type": "object",
+        "required": false
+      },
+      {
+        "name": "cooldownSeconds",
+        "type": "integer",
+        "required": false
+      },
+      {
+        "name": "enabled",
+        "type": "boolean",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/automation-rules",
+    "tag": "automation",
+    "summary": "List the session’s autoreply rules"
+  },
+  {
+    "key": "GET /api/sessions/{sessionId}/automation-rules/{ruleId}",
+    "tag": "automation",
+    "summary": "Get one autoreply rule"
+  },
+  {
+    "key": "PUT /api/sessions/{sessionId}/automation-rules/{ruleId}",
+    "tag": "automation",
+    "summary": "Update an autoreply rule",
+    "fields": [
+      {
+        "name": "name",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "replyText",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "conditions",
+        "type": "object",
+        "required": false
+      },
+      {
+        "name": "cooldownSeconds",
+        "type": "integer",
+        "required": false
+      },
+      {
+        "name": "enabled",
+        "type": "boolean",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "DELETE /api/sessions/{sessionId}/automation-rules/{ruleId}",
+    "tag": "automation",
+    "summary": "Delete an autoreply rule"
+  },
+  {
+    "key": "PUT /api/sessions/{sessionId}/profile/name",
+    "tag": "profile",
+    "summary": "Set the account display name",
+    "fields": [
+      {
+        "name": "name",
+        "type": "string",
+        "required": true
+      }
+    ]
+  },
+  {
+    "key": "PUT /api/sessions/{sessionId}/profile/status",
+    "tag": "profile",
+    "summary": "Set the account about/status text",
+    "fields": [
+      {
+        "name": "status",
+        "type": "string",
+        "required": true
+      }
+    ]
+  },
+  {
+    "key": "PUT /api/sessions/{sessionId}/profile/picture",
+    "tag": "profile",
+    "summary": "Set the account profile picture (URL or base64 image)",
+    "fields": [
+      {
+        "name": "url",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "base64",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "mimetype",
+        "type": "string",
+        "required": false
+      }
+    ]
+  },
+  {
+    "key": "DELETE /api/sessions/{sessionId}/profile/picture",
+    "tag": "profile",
+    "summary": "Remove the account's profile picture"
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/calls/link",
+    "tag": "calls",
+    "summary": "Generate a shareable WhatsApp call link",
+    "fields": [
+      {
+        "name": "type",
+        "type": "string",
+        "required": true,
+        "values": ["audio", "video"]
+      },
+      {
+        "name": "startTime",
+        "type": "integer",
+        "required": true
+      }
+    ]
+  },
+  {
+    "key": "POST /api/sessions/{sessionId}/calls/{callId}/reject",
+    "tag": "calls",
+    "summary": "Reject a ringing incoming call"
+  },
+  {
+    "key": "GET /api/search",
+    "tag": "search",
+    "summary": "Search messages across sessions (active search provider)",
+    "query": ["q", "match", "sessionId", "chatId", "from", "direction", "type", "dateFrom", "dateTo", "limit", "offset"]
+  },
+  {
+    "key": "GET /api/health",
+    "tag": "health",
+    "summary": "Basic health check"
+  },
+  {
+    "key": "GET /api/health/live",
+    "tag": "health",
+    "summary": "Liveness probe for Kubernetes"
+  },
+  {
+    "key": "GET /api/health/ready",
+    "tag": "health",
+    "summary": "Readiness probe — verifies the auth/audit + data databases respond"
+  }
+]

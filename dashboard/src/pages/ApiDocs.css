@@ -1,0 +1,165 @@
+.api-docs {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  background: var(--bg-light);
+  color: var(--text-primary);
+}
+.api-docs > header {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 1.25rem;
+  background: var(--bg-white);
+  border-bottom: 1px solid var(--border);
+}
+.api-docs h1 {
+  font-size: 1.125rem;
+}
+.api-docs .api-docs-lang {
+  margin-inline-start: auto;
+  display: flex;
+  gap: 0.25rem;
+}
+.api-docs .api-docs-lang button {
+  padding: 0.35rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.api-docs .api-docs-lang button[aria-pressed='true'] {
+  background: var(--action);
+  color: var(--action-text);
+}
+.api-docs > nav {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 1rem;
+  max-height: 100vh;
+  overflow-y: auto;
+}
+.api-docs > nav a {
+  padding: 0.4rem 0.6rem;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  text-decoration: none;
+}
+.api-docs > nav a:hover {
+  background: var(--primary-soft);
+}
+.api-docs > main {
+  max-width: 900px;
+  width: 100%;
+  padding: 1.25rem;
+}
+.api-docs section {
+  margin-bottom: 2.5rem;
+}
+.api-docs h2 {
+  margin-bottom: 0.75rem;
+  font-size: 1.35rem;
+}
+.api-docs h3 {
+  margin: 1.25rem 0 0.5rem;
+  font-size: 1.05rem;
+}
+.api-docs p,
+.api-docs ul {
+  margin-bottom: 0.75rem;
+  line-height: 1.6;
+}
+.api-docs ul {
+  padding-inline-start: 1.25rem;
+}
+.api-docs pre {
+  overflow-x: auto;
+  margin-bottom: 0.75rem;
+  padding: 0.9rem 1rem;
+  border-radius: 10px;
+  background: #101a30;
+  color: #e6ecff;
+  font-size: 0.82rem;
+  line-height: 1.55;
+}
+.api-docs pre code {
+  padding: 0;
+  background: none;
+  color: inherit;
+  font-size: inherit;
+}
+.api-docs .api-docs-note {
+  padding: 0.75rem 1rem;
+  border-inline-start: 3px solid var(--action);
+  border-radius: 6px;
+  background: var(--primary-soft);
+}
+.api-docs .api-docs-scroll {
+  overflow-x: auto;
+  margin-bottom: 0.75rem;
+}
+.api-docs table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--bg-card);
+}
+.api-docs th,
+.api-docs td {
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--border);
+  text-align: start;
+  vertical-align: top;
+}
+.api-docs details {
+  margin-bottom: 0.35rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-card);
+}
+.api-docs summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.api-docs details[open] > summary {
+  margin-bottom: 0.6rem;
+}
+.api-docs .api-docs-method {
+  display: inline-block;
+  min-width: 3.6rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--primary-text);
+}
+.api-docs .api-docs-summary {
+  display: block;
+  margin-top: 0.2rem;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+@media (max-width: 768px) {
+  .api-docs {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr;
+  }
+  .api-docs > nav {
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+}
+
+@media (forced-colors: active) {
+  .api-docs .api-docs-lang button[aria-pressed='true'] {
+    border: 3px solid CanvasText;
+  }
+}

@@ -58,6 +58,8 @@ continua valendo.
 
 ---
 
+Documentação para quem integra a API: rota pública `/docs` do painel (português e inglês).
+
 ## ✨ Why OpenWA?
 
 **OpenWA** is a free, open-source WhatsApp API Gateway designed for developers who need full control over their messaging infrastructure—without vendor lock-in or hidden paywalls.

@@ -32,13 +32,13 @@ function mainElements(full: string): number {
   return count;
 }
 
-test('the layout and standalone public pairing have one main each, with no nested route mains', () => {
+test('the layout and the standalone public pages have one main each, with no nested route mains', () => {
   const withMain = Object.fromEntries(
     tsxFiles(SRC)
       .map(full => [full.slice(SRC.length + 1), mainElements(full)] as const)
       .filter(([, count]) => count > 0),
   );
-  assert.deepEqual(withMain, { 'components/Layout.tsx': 1, 'pages/SharedPairing.tsx': 1 });
+  assert.deepEqual(withMain, { 'components/Layout.tsx': 1, 'pages/ApiDocs.tsx': 1, 'pages/SharedPairing.tsx': 1 });
   const app = readFileSync(join(SRC, 'App.tsx'), 'utf8');
   assert.match(app, /if \(window\.location\.pathname === '\/connect-whatsapp'\) return <SharedPairing \/>/);
 });
