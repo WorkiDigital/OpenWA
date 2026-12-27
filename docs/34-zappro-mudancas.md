@@ -85,6 +85,11 @@ Usa a biblioteca `baileys-voip` 0.1.3 na própria conexão da sessão. Ligada pe
   `CALLS_TEST_ENABLED=true`. Chaves limitadas a chats não podem usá-los. Áudio ao vivo e gravação
   continuam na página de teste e na API REST.
 
+## Marca no painel
+
+- O logo (login), o ícone do topo do painel e o favicon usam o azul do painel (`#315bd9`). O topo
+  mostra o mesmo desenho do favicon.
+
 ## Lista de conversas
 
 - Quando a última mensagem não tem texto (áudio, mensagem de voz, foto ou vídeo sem legenda,

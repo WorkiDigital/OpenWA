@@ -238,9 +238,7 @@ export function Layout({ onLogout, userRole }: LayoutProps) {
             {isMobileOpen ? <X size={24} /> : <Menu size={24} />}
           </button>
           <div className="mobile-brand">
-            <span className="operations-brand-mark" aria-hidden="true">
-              <MessageSquare size={23} />
-            </span>
+            <img className="operations-brand-mark" src="/favicon.svg" alt="" />
             <span className="brand-name">{t('common.appName')}</span>
           </div>
           <div style={{ width: 40 }} />
@@ -255,9 +253,7 @@ export function Layout({ onLogout, userRole }: LayoutProps) {
         inert={isMobile && !isMobileOpen}
       >
         <div className="sidebar-header">
-          <span className="operations-brand-mark" aria-hidden="true">
-            <MessageSquare size={23} />
-          </span>
+          <img className="operations-brand-mark" src="/favicon.svg" alt="" />
           {!collapsed && (
             <div className="sidebar-brand">
               <span className="brand-name">{t('common.appName')}</span>

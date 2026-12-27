@@ -555,14 +555,9 @@
 /* Worki operation shell: a full-width horizontal navigation on desktop. Keep
    the accessible mobile drawer, permissions, theme and locale controls intact. */
 .operations-brand-mark {
-  display: grid;
-  place-items: center;
   width: 34px;
   height: 34px;
   flex-shrink: 0;
-  border-radius: 9px;
-  color: #fff;
-  background: #315bd9;
 }
 .layout.desktop {
   flex-direction: column;
