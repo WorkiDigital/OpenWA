@@ -1,6 +1,6 @@
 # 34 - Zappro: mudanças do fork Worki
 
-Registro do que foi alterado neste fork (até 26/12/2026). **Zappro** é o nome visível do produto;
+Registro do que foi alterado neste fork (até 27/12/2026). **Zappro** é o nome visível do produto;
 repositório, serviços, URLs e cabeçalhos da API continuam com "openwa" (por exemplo, `X-API-Key`
 e `X-OpenWA-*`), para não quebrar integrações.
 
@@ -76,6 +76,10 @@ Usa a biblioteca `baileys-voip` 0.1.3 na própria conexão da sessão. Ligada pe
 - Limites: 60 s tocando e 3 min de conversa. A gravação fica só em memória: vale a da última ligação.
 - Em 26/12 o servidor recebeu 179 s de voz numa ligação atendida. Na produção, quem atendeu ouviu o
   microfone do computador (confirmado pelo dono). Atraso, eco e tom de chamando não foram avaliados.
+- Em 27/12, um teste enviou uma fala gravada pelo mesmo `POST /audio` usado pelo microfone. A chamada
+  foi atendida e encerrada pelo destinatário após cerca de 9 s; o arquivo tinha 12 s. Ainda falta
+  confirmar com o destinatário se a fala foi ouvida com clareza do início ao fim. Isso demonstra o
+  envio de áudio para a chamada, mas não uma conversa automática em tempo real.
 - O MCP expõe `TestCallStatus`, `TestCallStart` e `TestCallHangup` para consultar, iniciar e encerrar
   essa ligação de teste. Exigem chave OPERATOR com acesso à sessão; o início requer Baileys e
   `CALLS_TEST_ENABLED=true`. Chaves limitadas a chats não podem usá-los. Áudio ao vivo e gravação
@@ -88,5 +92,11 @@ Usa a biblioteca `baileys-voip` 0.1.3 na própria conexão da sessão. Ligada pe
 - Recusar botão junto com lista na API, com mensagem de erro.
 - Testar botões e lista no Android.
 - Avaliar atraso, eco e tom de chamando na ligação.
+- Para conversar com um assistente durante a chamada: consumir o áudio recebido por `POST /audio`,
+  transcrever a fala, gerar a resposta e transmitir sua síntese de voz como PCM mono 16 kHz pelo
+  campo `mic`. Medir latência e interrupções, e validar o fluxo completo numa chamada atendida.
+- O [protótipo de transporte](../scripts/test-call-audio-bridge.py) troca áudio PCM nos dois sentidos
+  durante uma chamada de teste já ativa e salva a voz recebida em WAV. Ele não inicia chamadas e
+  ainda não implementa transcrição, geração de resposta nem síntese de voz.
 - Venda de acesso à plataforma (multiempresa): em espera. O desenho está em
   [28 - Multi-tenancy](28-multitenancy.md), ainda não implementado.
