@@ -102,6 +102,7 @@ Usa a biblioteca `baileys-voip` 0.1.3 na própria conexão da sessão. Ligada pe
   "Nesta página" e anterior/próximo.
 - O link "Ver documentação" da tela de login abre essa página. Dentro do painel, o item "Documentação" do menu também
   (em nova aba).
+- O guia de Webhooks explica os 27 eventos em tabelas (mensagem, grupo, ligação e sessão).
 - Guias: `dashboard/src/docs/guides.ts`. Lista de rotas: gerada do `openapi.json` com
   `node scripts/generate-docs-reference.mjs`; descrições em português em
   `dashboard/src/docs/summaries.pt.json`. Um teste do painel falha se ficarem desatualizadas.

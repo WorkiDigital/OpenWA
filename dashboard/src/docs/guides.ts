@@ -230,10 +230,156 @@ export const GUIDES: Guide[] = [
       code(
         "const expected = 'sha256=' + crypto.createHmac('sha256', secret).update(rawBody).digest('hex');\nconst ok = signature.length === expected.length &&\n  crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected));",
       ),
-      h('Eventos', 'Events'),
-      code(
-        'message.received  message.sent  message.ack  message.receipt  message.failed\nmessage.revoked  message.reaction  message.edited  status.received\nsession.status  session.qr  session.authenticated  session.disconnected\nsession.reconnect_loop  session.restriction  presence.update  event.response\npoll.vote  chat.update  group.join  group.leave  group.update\ngroup.join_request  call.received  call.accepted  call.rejected  call.missed',
+      h('Eventos de mensagem', 'Message events'),
+      p(
+        'Valem para conversas privadas e grupos. Diferencie pelo ID da conversa: o de grupo termina em @g.us.',
+        'They cover private chats and groups. Tell them apart by the chat id: a group id ends in @g.us.',
       ),
+      {
+        kind: 'table',
+        head: { pt: ['Evento', 'Quando acontece'], en: ['Event', 'When it happens'] },
+        rows: {
+          pt: [
+            ['message.received', 'Quando uma mensagem é recebida'],
+            ['message.sent', 'Quando uma mensagem é enviada'],
+            ['message.ack', 'Quando o status de entrega ou leitura de uma mensagem muda'],
+            [
+              'message.receipt',
+              'Cada destinatário que recebe, lê ou reproduz uma mensagem de grupo ou status que você enviou (somente Baileys; não incluído em *)',
+            ],
+            ['message.failed', 'Quando a entrega de uma mensagem enviada falha'],
+            ['message.revoked', 'Quando uma mensagem é apagada para todos'],
+            ['message.reaction', 'Quando uma reação é adicionada, alterada ou removida'],
+            ['message.edited', 'Quando uma mensagem é editada'],
+            ['presence.update', 'Quando um chat inscrito fica online, digita ou fica offline'],
+            [
+              'event.response',
+              'Quando um convidado responde a um evento do WhatsApp (vai, não vai, talvez) (somente Baileys)',
+            ],
+            ['poll.vote', 'Quando alguém marca ou desmarca opções de uma enquete'],
+            ['chat.update', 'Quando um chat é silenciado, deixa de ser silenciado, é arquivado ou desarquivado'],
+            ['status.received', 'Quando um contato publica um status'],
+          ],
+          en: [
+            ['message.received', 'When a message is received'],
+            ['message.sent', 'When a message is sent'],
+            ['message.ack', "When a message's delivery or read status changes"],
+            [
+              'message.receipt',
+              'Each recipient receiving, reading or playing a group or status message you sent (Baileys only; not included in *)',
+            ],
+            ['message.failed', 'When an outgoing message fails to deliver'],
+            ['message.revoked', 'When a message is deleted for everyone'],
+            ['message.reaction', 'When a reaction is added, changed or removed'],
+            ['message.edited', 'When a message is edited'],
+            ['presence.update', 'When a subscribed chat comes online, types or goes offline'],
+            [
+              'event.response',
+              'When a guest answers a WhatsApp event invitation (going, not going, maybe) (Baileys only)',
+            ],
+            ['poll.vote', 'When a voter selects or clears options on a poll'],
+            ['chat.update', 'When a chat is muted, unmuted, archived or unarchived'],
+            ['status.received', 'When a contact posts a status'],
+          ],
+        },
+      },
+      h('Eventos de grupo', 'Group events'),
+      {
+        kind: 'table',
+        head: { pt: ['Evento', 'Quando acontece', 'Dados'], en: ['Event', 'When it happens', 'Data'] },
+        rows: {
+          pt: [
+            [
+              'group.join',
+              'Quando participantes entram em um grupo ou são adicionados',
+              'groupId, participantIds, timestamp, actorId?',
+            ],
+            [
+              'group.leave',
+              'Quando participantes saem de um grupo ou são removidos',
+              'groupId, participantIds, timestamp, actorId?',
+            ],
+            [
+              'group.update',
+              'Quando o nome, a descrição ou as configurações de um grupo mudam',
+              'groupId, participantIds, timestamp, actorId?, changes?',
+            ],
+            [
+              'group.join_request',
+              'Quando alguém pede para entrar em um grupo administrado por esta sessão',
+              'groupId, participantIds, timestamp, actorId?',
+            ],
+          ],
+          en: [
+            [
+              'group.join',
+              'When participants join or are added to a group',
+              'groupId, participantIds, timestamp, actorId?',
+            ],
+            [
+              'group.leave',
+              'When participants leave or are removed from a group',
+              'groupId, participantIds, timestamp, actorId?',
+            ],
+            [
+              'group.update',
+              "When a group's name, description or settings change",
+              'groupId, participantIds, timestamp, actorId?, changes?',
+            ],
+            [
+              'group.join_request',
+              'When someone asks to join a group this session administers',
+              'groupId, participantIds, timestamp, actorId?',
+            ],
+          ],
+        },
+      },
+      note(
+        'No Baileys, quando o seu número é adicionado a um grupo, group.join traz só o ID dele. group.join_request pode não disparar em pedidos feitos pelo link de convite.',
+        'On Baileys, when your number is added to a group, group.join lists only its own id. group.join_request may not fire for requests made through an invite link.',
+      ),
+      h('Eventos de ligação', 'Call events'),
+      {
+        kind: 'table',
+        head: { pt: ['Evento', 'Quando acontece'], en: ['Event', 'When it happens'] },
+        rows: {
+          pt: [
+            ['call.received', 'Quando uma chamada recebida começa a tocar'],
+            ['call.accepted', 'Quando uma chamada é atendida (somente Baileys)'],
+            ['call.rejected', 'Quando uma chamada é recusada (somente Baileys)'],
+            ['call.missed', 'Quando uma chamada não é atendida (somente Baileys)'],
+          ],
+          en: [
+            ['call.received', 'When an incoming call starts ringing'],
+            ['call.accepted', 'When a call is answered (Baileys only)'],
+            ['call.rejected', 'When a call is declined (Baileys only)'],
+            ['call.missed', 'When a call goes unanswered (Baileys only)'],
+          ],
+        },
+      },
+      h('Eventos de sessão', 'Session events'),
+      {
+        kind: 'table',
+        head: { pt: ['Evento', 'Quando acontece'], en: ['Event', 'When it happens'] },
+        rows: {
+          pt: [
+            ['session.status', 'Quando o status de uma sessão muda'],
+            ['session.qr', 'Quando um código QR é gerado'],
+            ['session.authenticated', 'Quando uma sessão é pareada e fica pronta'],
+            ['session.disconnected', 'Quando uma sessão se desconecta'],
+            ['session.reconnect_loop', 'Quando uma sessão continua sem conseguir se reconectar'],
+            ['session.restriction', 'Quando o WhatsApp restringe a conta ou remove uma restrição'],
+          ],
+          en: [
+            ['session.status', "When a session's status changes"],
+            ['session.qr', 'When QR code is generated'],
+            ['session.authenticated', 'When a session is paired and ready'],
+            ['session.disconnected', 'When a session disconnects'],
+            ['session.reconnect_loop', 'When a session keeps failing to reconnect'],
+            ['session.restriction', 'When WhatsApp restricts the account or lifts a restriction'],
+          ],
+        },
+      },
     ],
   },
   {
