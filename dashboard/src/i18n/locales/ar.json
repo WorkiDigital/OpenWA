@@ -80,7 +80,8 @@
     "messageTester": "اختبار الرسائل",
     "infrastructure": "البنية التحتية",
     "plugins": "الإضافات",
-    "logs": "السجلات"
+    "logs": "السجلات",
+    "docs": "التوثيق"
   },
   "chats": {
     "edited": "مُعدّلة",

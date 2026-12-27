@@ -100,7 +100,8 @@ Usa a biblioteca `baileys-voip` 0.1.3 na própria conexão da sessão. Ligada pe
 - Formato de site de documentação: abas Guias (`/docs/<guia>`) e Referência da API
   (`/docs/api/<grupo>`), menu lateral agrupado, busca (Ctrl K), botão de copiar nos exemplos,
   "Nesta página" e anterior/próximo.
-- O link "Ver documentação" da tela de login abre essa página.
+- O link "Ver documentação" da tela de login abre essa página. Dentro do painel, o item "Documentação" do menu também
+  (em nova aba).
 - Guias: `dashboard/src/docs/guides.ts`. Lista de rotas: gerada do `openapi.json` com
   `node scripts/generate-docs-reference.mjs`; descrições em português em
   `dashboard/src/docs/summaries.pt.json`. Um teste do painel falha se ficarem desatualizadas.

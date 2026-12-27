@@ -72,7 +72,8 @@
     "messageTester": "Mesaj Test Aracı",
     "infrastructure": "Altyapı",
     "plugins": "Eklentiler",
-    "logs": "Kayıtlar (Logs)"
+    "logs": "Kayıtlar (Logs)",
+    "docs": "Belgeler"
   },
   "chats": {
     "edited": "Düzenlendi",

@@ -10,6 +10,7 @@ import {
   Webhook,
   Key,
   FileText,
+  BookOpen,
   ClipboardList,
   LogOut,
   Send,
@@ -290,6 +291,20 @@ export function Layout({ onLogout, userRole }: LayoutProps) {
               </NavLink>
             );
           })}
+          {/* The public guide: a plain link in a new tab, so the panel stays where it was. */}
+          {navItems.length > 0 && (
+            <a
+              href={currentLang === 'pt-BR' ? '/docs' : '/docs?lang=en'}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="nav-item"
+              onClick={handleNavClick}
+              title={t('nav.docs')}
+            >
+              <BookOpen size={20} />
+              {!collapsed && <span>{t('nav.docs')}</span>}
+            </a>
+          )}
         </nav>
 
         <div className="sidebar-footer">

@@ -72,7 +72,8 @@
     "messageTester": "Nachrichtentester",
     "infrastructure": "Infrastruktur",
     "plugins": "Plugins",
-    "logs": "Protokolle"
+    "logs": "Protokolle",
+    "docs": "Dokumentation"
   },
   "chats": {
     "edited": "Bearbeitet",

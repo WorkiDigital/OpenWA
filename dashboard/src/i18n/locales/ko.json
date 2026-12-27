@@ -72,7 +72,8 @@
     "messageTester": "메시지 테스터",
     "infrastructure": "인프라",
     "plugins": "플러그인",
-    "logs": "로그"
+    "logs": "로그",
+    "docs": "문서"
   },
   "chats": {
     "edited": "수정됨",

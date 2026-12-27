@@ -72,7 +72,8 @@
     "messageTester": "Penguji Pesan",
     "infrastructure": "Infrastruktur",
     "plugins": "Plugin",
-    "logs": "Log"
+    "logs": "Log",
+    "docs": "Dokumentasi"
   },
   "chats": {
     "edited": "Diedit",

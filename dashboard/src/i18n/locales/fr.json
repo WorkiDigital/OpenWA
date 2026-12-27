@@ -74,7 +74,8 @@
     "messageTester": "Testeur de messages",
     "infrastructure": "Infrastructure",
     "plugins": "Plugins",
-    "logs": "Journaux"
+    "logs": "Journaux",
+    "docs": "Documentation"
   },
   "chats": {
     "edited": "Modifié",
