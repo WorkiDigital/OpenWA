@@ -240,3 +240,17 @@ test('a document is marked PDF by its mimetype or by its file name, and by neith
     ['PDF', 'PDF', undefined],
   );
 });
+
+test('a video the list left out is named as one and opens in the bubble instead of downloading', async () => {
+  globalThis.fetch = (() =>
+    Promise.resolve(new Response('bytes', { headers: { 'Content-Type': 'video/mp4' } }))) as typeof fetch;
+  URL.createObjectURL = () => 'blob:video';
+  URL.revokeObjectURL = () => {};
+  const container = renderThread([
+    { ...LEFT_OUT, type: 'video', metadata: { media: { mimetype: 'video/mp4', omitted: true } } },
+  ]);
+  const button = container.querySelector('button.message-media-omitted') as HTMLButtonElement;
+  assert.match(button.textContent ?? '', /🎥/);
+  rtl.fireEvent.click(button);
+  await rtl.waitFor(() => assert.ok(container.querySelector('video[src="blob:video"]')), { timeout: 10_000 });
+});

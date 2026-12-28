@@ -112,6 +112,11 @@ Usa a biblioteca `baileys-voip` 0.1.3 na própria conexão da sessão. Ligada pe
 - Corrigido o erro "Response with null body status cannot have body" ao excluir (modelo e outras ações
   que respondem 204): a exclusão era feita, mas o painel mostrava erro.
 
+## Vídeo e áudio na conversa
+
+- Vídeo e áudio que a lista não traz junto aparecem como "🎥 Vídeo" ou "🎤 Mensagem de voz" (antes, "Mídia"),
+  e o clique abre o player na própria conversa em vez de baixar o arquivo.
+
 ## Lista de conversas
 
 - Quando a última mensagem não tem texto (áudio, mensagem de voz, foto ou vídeo sem legenda,

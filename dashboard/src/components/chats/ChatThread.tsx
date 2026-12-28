@@ -44,6 +44,7 @@ import {
   type MessageMedia,
 } from '../../utils/chatMessages';
 import { contactCards, contactSnippet, isVCardBody } from '../../utils/vcard';
+import { textlessSnippet } from '../../utils/chatList';
 import { formatFileSize } from '../../utils/bulkMedia';
 import { shouldFetchOlderMessages } from '../../utils/scrollDecision';
 import { keepsSameKey } from '../../utils/authLifecycle';
@@ -307,6 +308,9 @@ function ChatThread({
   const settledButtonPromptsRef = useRef<Map<string, string>>(new Map());
   const buttonScopeRef = useRef(`${sessionId}\u0000${activeChat?.id ?? ''}`);
   const activeButtonClick = buttonPromptState ?? buttonClick;
+
+  // Omitted video, audio and pictures the viewer asked to see: they load into the bubble instead of downloading.
+  const [openedMedia, setOpenedMedia] = useState<ReadonlySet<string>>(new Set());
 
   const downloadMedia = useCallback(
     async (message: ChatMessageView) => {
@@ -805,11 +809,30 @@ function ChatThread({
             if (mediaInfo.omitted) {
               // Not a plain label: the bytes exist behind the per-message media route, so this is the
               // only handle the viewer has on them.
+              // A video or audio is named for what it is and opens in the bubble; anything else keeps the plain label
+              // and downloads, as before. Sent archive copies preview by themselves (below).
+              const playable = msg.type === 'video' || msg.type === 'audio' || msg.type === 'voice';
+              const omittedLabel = playable
+                ? textlessSnippet(msg.type, type => t(`chats.messageType.${type}`))
+                : `📎 ${t('chats.media.omitted')}`;
+              const previewKind: ArchivedMediaKind | null =
+                msg.type === 'image' || msg.type === 'sticker'
+                  ? 'image'
+                  : msg.type === 'video'
+                    ? 'video'
+                    : playable
+                      ? 'audio'
+                      : null;
+              const waMessageId = msg.waMessageId;
               const downloadButton = (
                 <button
                   type="button"
                   className={`message-media-omitted ${msg.type === 'document' ? 'chat-document-card' : ''}`}
-                  onClick={() => void downloadMedia(msg)}
+                  onClick={() => {
+                    if (playable && waMessageId && !openedMedia.has(waMessageId)) {
+                      setOpenedMedia(prev => new Set(prev).add(waMessageId));
+                    } else void downloadMedia(msg);
+                  }}
                   disabled={!sessionId || !msg.waMessageId || fetchState === 'loading'}
                 >
                   {msg.type === 'document' ? (
@@ -819,7 +842,7 @@ function ChatThread({
                   ) : fetchState === 'failed' ? (
                     <>📎 {t('chats.status.mediaUnavailable')}</>
                   ) : (
-                    <>📎 {t('chats.media.omitted')}</>
+                    omittedLabel
                   )}
                 </button>
               );
@@ -828,16 +851,8 @@ function ChatThread({
               // lazily from the same route. Documents keep the button (there is nothing to preview),
               // and so does a plain over-budget marker, see ArchivedMediaPreview for why. So does a marker
               // with no `mediaPath`: retention deleted the archived copy, and the fetch would only 404.
-              const previewKind: ArchivedMediaKind | null =
-                msg.type === 'image' || msg.type === 'sticker'
-                  ? 'image'
-                  : msg.type === 'video'
-                    ? 'video'
-                    : msg.type === 'audio' || msg.type === 'voice'
-                      ? 'audio'
-                      : null;
-              const waMessageId = msg.waMessageId;
-              if (mediaInfo.archived && msg.mediaPath && previewKind && sessionId && waMessageId) {
+              const archived = mediaInfo.archived && msg.mediaPath;
+              if (previewKind && sessionId && waMessageId && (archived || openedMedia.has(waMessageId))) {
                 return (
                   <ArchivedMediaPreview
                     key={`${sessionId}:${activeChat.id}:${waMessageId}`}
