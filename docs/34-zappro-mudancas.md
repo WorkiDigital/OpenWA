@@ -117,6 +117,11 @@ Usa a biblioteca `baileys-voip` 0.1.3 na própria conexão da sessão. Ligada pe
 - Vídeo e áudio que a lista não traz junto aparecem como "🎥 Vídeo" ou "🎤 Mensagem de voz" (antes, "Mídia"),
   e o clique abre o player na própria conversa em vez de baixar o arquivo.
 
+## Topo do painel
+
+- Logo e botões em cima, menu inteiro embaixo, mais alto e centralizado. Sem rolagem lateral: em telas
+  menores o menu quebra em duas linhas.
+
 ## Lista de conversas
 
 - Quando a última mensagem não tem texto (áudio, mensagem de voz, foto ou vídeo sem legenda,
