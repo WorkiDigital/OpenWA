@@ -315,6 +315,8 @@ ENV XDG_CACHE_HOME=/tmp/.cache
 
 # Zappro: turns the experimental voice call on. Set CALLS_TEST_ENABLED=false on the service to turn it off.
 ENV CALLS_TEST_ENABLED=true
+# Zappro: the CRM records voice notes as MP4/WebM and needs them converted to Ogg/Opus before sending.
+ENV MEDIA_CONVERSION_ENABLED=true
 
 # Operator backup/restore scripts. docs/11-operational-runbooks.md drives them in-container
 # (`docker exec` against the named-volume mount at /app/data), and the sqlite3 CLI installed above
