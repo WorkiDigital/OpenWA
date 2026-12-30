@@ -2216,5 +2216,6 @@ export const testCallApi = {
       method: 'POST',
       body: JSON.stringify({ mic, cursor }),
     }),
-  recording: (sessionId: string) => requestBlob(`/sessions/${enc(sessionId)}/test-call/recording`),
+  // 10 minutes of stereo are about 38 MB, too much for the default timeout on a slow connection.
+  recording: (sessionId: string) => requestBlob(`/sessions/${enc(sessionId)}/test-call/recording`, undefined, 180_000),
 };

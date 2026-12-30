@@ -4,6 +4,7 @@ import { PassThrough } from 'node:stream';
 import { EngineRegistry } from '../../../engine/engine-registry.service';
 import { RING_TIMEOUT_MS, TALK_LIMIT_MS, TestCallService } from './test-call.service';
 import { pcmPeak, testMelody, wavFile } from './pcm';
+import { CallRecorder } from './call-recorder';
 
 class FakeCall extends EventEmitter {
   state: { status: string; endReason?: { by: string; reason?: string } } = { status: 'offering' };
@@ -84,7 +85,8 @@ describe('TestCallService', () => {
 
     call.move('ended', { by: 'peer', reason: 'terminate' });
     expect(service.status('s1')).toMatchObject({ status: 'ended', endReason: 'peer: terminate', hasRecording: true });
-    expect(service.recording('s1').length).toBe(44 + 32_000);
+    // Stereo: the second heard on the right, our side (nothing pulled by the fake player) silent on the left.
+    expect(service.recording('s1').length).toBe(44 + 64_000);
     expect(manager.destroy).toHaveBeenCalledTimes(1);
   });
 
@@ -104,6 +106,33 @@ describe('TestCallService', () => {
     expect(first).toMatchObject({ cursor: 3200 });
     expect(first.audio.length).toBe(3200);
     expect(service.audio('s1', Buffer.alloc(0), first.cursor).audio.length).toBe(0);
+  });
+
+  it('records our voice on the left and theirs on the right', async () => {
+    const { service, call, player } = setup();
+    await service.start('s1', '5585987814203');
+    call.move('active');
+    const outbound = (player.play.mock.calls[0] as [{ read(): Int16Array }])[0];
+    service.audio('s1', Buffer.alloc(1920, 1), 0);
+    outbound.read();
+    call.audio.write(Buffer.alloc(1920, 2));
+    await tick();
+    await service.hangup('s1');
+    const wav = service.recording('s1');
+    expect(wav.readUInt16LE(22)).toBe(2);
+    expect(wav.length).toBe(44 + 3840);
+    expect(wav.readInt16LE(44)).toBe(257);
+    expect(wav.readInt16LE(46)).toBe(514);
+  });
+
+  it('fills the gap of a side that stopped, so both stay in step', () => {
+    jest.useFakeTimers();
+    const recorder = new CallRecorder();
+    recorder.add('ours', Buffer.alloc(1920, 1));
+    jest.advanceTimersByTime(2_000);
+    recorder.add('ours', Buffer.alloc(1920, 1));
+    // Two seconds of stereo: the second frame ends where the clock is.
+    expect(recorder.stereo().length).toBe(128_000);
   });
 
   it('answers 400 for a number that is not on WhatsApp', async () => {

@@ -15,7 +15,7 @@ A intenção é vendê-lo como plataforma.
 - Em produção: OpenWA 0.41.5, painel reorganizado, nome Zappro, lista, botões, cartão Pix e os três
   no Testador de mensagens.
 - Validado no iPhone (ambiente de teste): botões de resposta, link, ligar e copiar; toques no webhook.
-- Experimental, em produção e teste: ligação de voz pelo painel, com microfone e gravação.
+- Experimental, em produção e teste: ligação de voz pelo painel, com microfone e gravação das duas vozes (até 10 min).
 
 Documentação para quem integra a API: rota pública `/docs` do painel.
 

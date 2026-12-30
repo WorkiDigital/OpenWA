@@ -19,6 +19,9 @@ export class LiveAudio {
   private position = 0;
   private readonly melody = testMelody(4);
 
+  /** `onFrame` receives each frame as it goes into the call, for the recording. */
+  constructor(private readonly onFrame?: (pcm: Buffer) => void) {}
+
   /** Adds s16le mono 16 kHz microphone audio. */
   push(pcm: Buffer): void {
     if (!pcm.length) return;
@@ -32,6 +35,12 @@ export class LiveAudio {
   }
 
   read(): Int16Array {
+    const frame = this.next();
+    this.onFrame?.(Buffer.from(frame.buffer.slice(frame.byteOffset, frame.byteOffset + frame.byteLength)));
+    return frame;
+  }
+
+  private next(): Int16Array {
     this.playbackDuration += 60;
     if (this.live) return this.queue.shift() ?? new Int16Array(FRAME_SAMPLES_16K);
     const at = this.position;

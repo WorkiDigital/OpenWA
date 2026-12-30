@@ -19,8 +19,10 @@ export interface TestCallStatusResponse {
 export class TestCallController {
   constructor(private readonly testCalls: TestCallService) {}
 
+  /** Polled every second during a call of up to 10 minutes, so it is outside the request rate limit. */
   @Capability(ApiKeyCapability.CALLS_MANAGE)
   @Get()
+  @SkipThrottle({ short: true, medium: true, long: true })
   @RequireRole(ApiKeyRole.OPERATOR)
   status(@Param('sessionId') sessionId: string): TestCallStatusResponse {
     return { enabled: this.testCalls.enabled, call: this.testCalls.status(sessionId) };

@@ -6,11 +6,12 @@ import { EngineRegistry } from '../../../engine/engine-registry.service';
 import { userPart } from '../../../engine/identity/wa-id';
 import { PCM_SAMPLE_RATE, pcmPeak, wavFile } from './pcm';
 import { LiveAudio } from './live-audio';
+import { CallRecorder } from './call-recorder';
 
 /** How long the other phone may ring before the test hangs up. */
 export const RING_TIMEOUT_MS = 60_000;
 /** How long an answered test lasts at most. */
-export const TALK_LIMIT_MS = 180_000;
+export const TALK_LIMIT_MS = 600_000;
 /** The most of the other side's audio one answer carries (0.6 s), so playback never falls far behind. */
 const MAX_AUDIO_BACKLOG_BYTES = 19_200;
 /** How long the engine may take to confirm a hang-up before the test is closed without it. */
@@ -50,11 +51,12 @@ interface RunningTest {
   recording?: Buffer;
   release?: () => void;
   outbound?: LiveAudio;
+  recorder?: CallRecorder;
 }
 
 /**
- * Places ONE test call at a time over a session's existing WhatsApp connection, plays a melody into it and
- * records the other side. Off unless CALLS_TEST_ENABLED is true. The call manager is created for the test and
+ * Places ONE test call at a time over a session's existing WhatsApp connection, talks or plays a melody into
+ * it and records both sides. Off unless CALLS_TEST_ENABLED is true. The call manager is created for the test and
  * destroyed after it, so a session that runs no test handles calls exactly as before. The recording stays in
  * memory and is replaced by the next test.
  */
@@ -196,6 +198,7 @@ export class TestCallService implements OnModuleDestroy {
       if (!state.answeredAt) return;
       test.chunks.push(chunk);
       test.bytes += chunk.length;
+      test.recorder?.add('theirs', chunk);
       state.heardSeconds = Math.round((test.bytes / 2 / PCM_SAMPLE_RATE) * 10) / 10;
       state.heardPeak = Math.max(state.heardPeak, Math.round(pcmPeak(chunk) * 1000) / 1000);
     });
@@ -224,7 +227,9 @@ export class TestCallService implements OnModuleDestroy {
         const player = library.createAudioPlayer();
         player.on('error', (error: unknown) => this.fail(test, error));
         call.subscribe(player);
-        test.outbound = new LiveAudio();
+        const recorder = new CallRecorder();
+        test.recorder = recorder;
+        test.outbound = new LiveAudio(frame => recorder.add('ours', frame));
         // The player only needs read/ended/readable/destroy from a resource.
         player.play(test.outbound as unknown as Parameters<typeof player.play>[0]);
         call.once('ended', () => player.stop());
@@ -284,10 +289,12 @@ export class TestCallService implements OnModuleDestroy {
     test.state.status = 'ended';
     test.state.endedAt = new Date().toISOString();
     test.state.endReason = reason;
-    if (test.bytes > 0) {
-      test.recording = wavFile(Buffer.concat(test.chunks));
+    const recorded = test.recorder?.stereo();
+    if (recorded?.length) {
+      test.recording = wavFile(recorded, 2);
       test.state.hasRecording = true;
     }
+    test.recorder = undefined;
     test.chunks = [];
     test.release?.();
     this.trace(test, 'media at the end', { stats: this.mediaStats(test) });

@@ -169,8 +169,8 @@ export const GUIDES: Guide[] = [
     lead: { pt: 'Ligue para um número pela sessão.', en: 'Call a number from a session.' },
     blocks: [
       note(
-        'Experimental, pela conexão não oficial: há risco de bloqueio do número. A ligação é real. Toca por até 60 s e a conversa dura até 3 min. Exige chave operator.',
-        'Experimental, over the unofficial connection: the number can be blocked. The call is real. It rings up to 60 s and lasts up to 3 min. Needs an operator key.',
+        'Experimental, pela conexão não oficial: há risco de bloqueio do número. A ligação é real. Toca por até 60 s e a conversa dura até 10 min. A gravação tem as duas vozes (você à esquerda, a pessoa à direita): avise que está gravando. Exige chave operator.',
+        'Experimental, over the unofficial connection: the number can be blocked. The call is real. It rings up to 60 s and lasts up to 10 min. The recording holds both voices (you left, them right): say that you are recording. Needs an operator key.',
       ),
       {
         kind: 'table',
@@ -187,7 +187,7 @@ export const GUIDES: Guide[] = [
               'Envia áudio e recebe a voz do outro lado (PCM 16 bits, mono, 16 kHz)',
             ],
             ['POST /hangup', 'Desliga'],
-            ['GET /recording', 'Baixa a gravação (WAV) da outra pessoa'],
+            ['GET /recording', 'Baixa a gravação (WAV) com as duas vozes, em estéreo'],
           ],
           en: [
             ['GET', 'Call state'],
@@ -197,7 +197,7 @@ export const GUIDES: Guide[] = [
               'Sends audio and receives the other side (16-bit mono PCM, 16 kHz)',
             ],
             ['POST /hangup', 'Hangs up'],
-            ['GET /recording', "Downloads the other person's recording (WAV)"],
+            ['GET /recording', 'Downloads the recording of both voices, in stereo (WAV)'],
           ],
         },
       },

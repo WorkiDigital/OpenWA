@@ -21,7 +21,7 @@ const STATUS_TEXT: Record<TestCallState['status'], string> = {
 const END_TEXT: Record<string, string> = {
   hangup: 'você desligou',
   'no-answer': 'ninguém atendeu em 60 segundos',
-  'time-limit': 'fim do tempo do teste (3 minutos)',
+  'time-limit': 'fim do tempo do teste (10 minutos)',
   failed: 'a ligação falhou',
 };
 
@@ -165,7 +165,7 @@ export function TestCall() {
     <div className="number-checker">
       <PageHeader
         title={t('nav.testCall')}
-        subtitle="Liga pela conexão da própria OpenWA. Fale pelo computador ou toque uma melodia; a outra voz fica gravada."
+        subtitle="Liga pela conexão da própria OpenWA. Fale pelo computador ou toque uma melodia; a ligação é gravada, com as duas vozes."
       />
       <div className="nc-grid">
         <div className="nc-card">
@@ -298,7 +298,7 @@ export function TestCall() {
               {call.error && <p>Erro: {call.error}</p>}
               {audio && audio.id === call.id && (
                 <div>
-                  <p>Gravação da outra pessoa:</p>
+                  <p>Gravação (você à esquerda, a outra pessoa à direita). Avise que a ligação é gravada.</p>
                   <audio controls src={audio.url} />
                 </div>
               )}

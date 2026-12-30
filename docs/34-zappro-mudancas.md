@@ -70,13 +70,18 @@ Usa a biblioteca `baileys-voip` 0.1.3 na própria conexão da sessão. Ligada pe
 | `POST` com `{ "number": "5585999999999" }`             | liga                                           |
 | `POST /audio` com `{ "mic": "<base64>", "cursor": 0 }` | envia o microfone e recebe a voz do outro lado |
 | `POST /hangup`                                         | desliga                                        |
-| `GET /recording`                                       | baixa a gravação (WAV) do outro lado           |
+| `GET /recording`                                       | baixa a gravação (WAV) das duas vozes          |
 
 - Áudio PCM 16 bits, mono, 16 kHz, trocado por HTTP a cada 180 ms (fora do limite de requisições).
 - Na página **Testar ligação**: "Falar e ouvir pelo computador", escolha de microfone e de saída de
   áudio (saída só em Chrome/Edge), desligar o microfone e tom de chamando. Sem marcar a opção, toca
   uma melodia.
-- Limites: 60 s tocando e 3 min de conversa. A gravação fica só em memória: vale a da última ligação.
+- Limites: 60 s tocando e 10 min de conversa. A gravação fica só em memória: vale a da última ligação.
+- A gravação é um WAV estéreo de 16 kHz: a nossa voz (o que entrou na chamada, inclusive a melodia)
+  à esquerda e a da outra pessoa à direita. 10 min ocupam cerca de 38 MB. Avise quem atende que a
+  ligação está sendo gravada.
+- `GET` do estado e `POST /audio` ficam fora do limite de requisições.
+- A duração acima de 3 min e a gravação dos dois lados ainda não foram validadas numa ligação real.
 - Em 26/12 o servidor recebeu 179 s de voz numa ligação atendida. Na produção, quem atendeu ouviu o
   microfone do computador (confirmado pelo dono). Atraso, eco e tom de chamando não foram avaliados.
 - Em 27/12, um teste enviou uma fala gravada pelo mesmo `POST /audio` usado pelo microfone. A chamada
